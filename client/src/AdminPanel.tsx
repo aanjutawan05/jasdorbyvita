@@ -14,6 +14,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  ArrowLeft,
+  ChevronRight,
+  Coffee,
+  Image as ImageIcon,
+  LayoutDashboard,
+  LogOut,
+  MapPinned,
+  Package,
+  Palette,
+  ReceiptText,
+  Settings,
+  Store,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { fileToBase64 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import { api, type ApiResponse } from "./api";
@@ -48,6 +64,26 @@ type Section =
   | "bayar"
   | "tampilan"
   | "pengaturan";
+
+const SECTION_IDS: Section[] = [
+  "dashboard",
+  "pesanan",
+  "menu",
+  "hargakota",
+  "bundling",
+  "outlet",
+  "brand",
+  "bayar",
+  "tampilan",
+  "pengaturan",
+];
+
+// Bagian admin dari alamat #admin/<bagian>; #admin saja berarti daftar
+// menu panel admin (belum ada bagian yang dipilih).
+function sectionFromHash(): Section | null {
+  const part = window.location.hash.replace(/^#admin\/?/, "");
+  return SECTION_IDS.includes(part as Section) ? (part as Section) : null;
+}
 
 export function AdminPanel() {
   const [token, setToken] = useState<string | null>(() =>
@@ -360,76 +396,180 @@ function AdminMain({
   token: string;
   onLogout: () => void;
 }) {
-  const [section, setSection] = useState<Section>("dashboard");
+  // Menu panel admin terpisah per bagian: di HP panel dibuka sebagai
+  // daftar menu, tiap bagian terbuka sebagai halaman sendiri (dengan
+  // tombol kembali ke menu); di layar lebar menu jadi sidebar tetap.
+  // Alamatnya mengikuti hash #admin/<bagian> agar bisa dibuka langsung.
+  const [section, setSection] = useState<Section | null>(() =>
+    sectionFromHash(),
+  );
   const data = useQuery({
     queryKey: ["admin-data", token],
     queryFn: () => api.adminGetData({ token }),
   });
 
-  const sections: Array<{ id: Section; label: string }> = [
-    { id: "dashboard", label: "Dashboard" },
-    { id: "pesanan", label: "Pesanan" },
-    { id: "menu", label: "Menu & Harga" },
-    { id: "hargakota", label: "Harga per Kota" },
-    { id: "bundling", label: "Bundling" },
-    { id: "outlet", label: "Outlet & Stok" },
-    { id: "brand", label: "Brand & Logo" },
-    { id: "bayar", label: "Pembayaran" },
-    { id: "tampilan", label: "Tampilan & Sambutan" },
-    { id: "pengaturan", label: "Pengaturan" },
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash.startsWith("#admin")) {
+        setSection(sectionFromHash());
+      }
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  function openSection(id: Section) {
+    setSection(id);
+    window.location.hash = `admin/${id}`;
+    window.scrollTo({ top: 0 });
+  }
+
+  function backToMenu() {
+    setSection(null);
+    window.location.hash = "admin";
+    window.scrollTo({ top: 0 });
+  }
+
+  const sections: Array<{
+    id: Section;
+    label: string;
+    desc: string;
+    icon: LucideIcon;
+  }> = [
+    { id: "dashboard", label: "Dashboard", desc: "Ringkasan & grafik penjualan", icon: LayoutDashboard },
+    { id: "pesanan", label: "Pesanan", desc: "Kelola pesanan yang masuk", icon: ReceiptText },
+    { id: "menu", label: "Menu & Harga", desc: "Harga, foto & varian menu", icon: Coffee },
+    { id: "hargakota", label: "Harga per Kota", desc: "Harga khusus tiap kota", icon: MapPinned },
+    { id: "bundling", label: "Bundling", desc: "Paket bundling hemat", icon: Package },
+    { id: "outlet", label: "Outlet & Stok", desc: "Outlet, jam buka & stok", icon: Store },
+    { id: "brand", label: "Brand & Logo", desc: "Brand, logo & tagline", icon: ImageIcon },
+    { id: "bayar", label: "Pembayaran", desc: "Metode pembayaran toko", icon: Wallet },
+    { id: "tampilan", label: "Tampilan & Sambutan", desc: "Sambutan, tema & katalog", icon: Palette },
+    { id: "pengaturan", label: "Pengaturan", desc: "WhatsApp admin & keamanan", icon: Settings },
   ];
+  // Di layar lebar konten selalu tampil (bawaan Dashboard); di HP konten
+  // baru tampil setelah menu dipilih.
+  const activeSection: Section = section ?? "dashboard";
+  const activeMeta =
+    sections.find((s) => s.id === activeSection) ?? sections[0];
+  const pendingCount = data.data
+    ? data.data.orders.filter((o) => o.status === "pending").length
+    : 0;
 
   return (
     <section className="pt-4" aria-label="Panel admin">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-2xl font-bold">Panel Admin</h2>
+        <div>
+          <h2 className="font-display text-2xl font-bold">Panel Admin</h2>
+          <p className="text-sm text-[var(--dim)]">
+            {section
+              ? activeMeta?.desc
+              : "Pilih menu yang mau dikelola."}
+          </p>
+        </div>
         <button
           type="button"
           onClick={onLogout}
-          className="rounded-full px-3 py-1.5 text-sm font-semibold text-[var(--dim)]"
+          className="flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] px-3.5 py-1.5 text-sm font-semibold text-[var(--dim)]"
         >
+          <LogOut size={15} aria-hidden />
           Keluar
         </button>
       </div>
-      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Bagian panel admin">
-        {sections.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            onClick={() => setSection(s.id)}
-            aria-pressed={section === s.id}
-            className={`rounded-full px-4 py-2 text-sm font-semibold ${
-              section === s.id
-                ? "bg-[var(--text)] text-[var(--bg)]"
-                : "border border-[var(--border)] text-[var(--dim)]"
-            }`}
-          >
-            {s.label}
-            {s.id === "pesanan" && data.data
-              ? ` (${data.data.orders.filter((o) => o.status === "pending").length})`
-              : ""}
-          </button>
-        ))}
-      </div>
 
-      {data.isPending && (
-        <p className="mt-6 text-sm text-[var(--dim)]">Memuat data admin…</p>
-      )}
-      {data.isError && (
-        <p className="mt-6 text-sm text-red-600">
-          Gagal memuat data.{" "}
-          <button type="button" className="underline" onClick={() => void data.refetch()}>
-            Coba lagi
-          </button>
-        </p>
-      )}
-      {data.data && section === "dashboard" && (
+      <div className="mt-4 md:grid md:grid-cols-[248px_minmax(0,1fr)] md:items-start md:gap-6">
+        {/* Menu panel admin: grid menu di HP, sidebar di layar lebar. */}
+        <nav
+          aria-label="Menu panel admin"
+          className={section ? "hidden md:block" : "block"}
+        >
+          <div className="grid grid-cols-2 gap-3 md:sticky md:top-20 md:flex md:flex-col md:gap-1.5 md:rounded-[var(--radius)] md:border md:border-[var(--border)] md:bg-[var(--surface)] md:p-2.5">
+            {sections.map((s) => {
+              const Icon = s.icon;
+              const active = activeSection === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => openSection(s.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex flex-col items-start gap-2 rounded-[var(--radius)] border p-3.5 text-left md:flex-row md:items-center md:gap-3 md:rounded-xl md:border-0 md:px-3 md:py-2.5 ${
+                    active
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] md:bg-[var(--accent)] md:text-white"
+                      : "border-[var(--border)] bg-[var(--surface)]"
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                      active
+                        ? "bg-[var(--accent)] text-white md:bg-white/20"
+                        : "bg-[var(--accent-soft)] text-[var(--accent)]"
+                    }`}
+                  >
+                    <Icon size={18} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-sm font-bold leading-snug">
+                      {s.label}
+                      {s.id === "pesanan" && pendingCount > 0 && (
+                        <span className="price-num rounded-full bg-[var(--deal)] px-1.5 py-0.5 text-[11px] font-extrabold leading-none text-white">
+                          {pendingCount}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={`mt-0.5 block text-xs leading-snug ${
+                        active ? "text-[var(--dim)] md:text-white/80" : "text-[var(--dim)]"
+                      }`}
+                    >
+                      {s.desc}
+                    </span>
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    aria-hidden
+                    className="hidden shrink-0 text-[var(--dim)] md:block"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* Isi bagian yang dipilih: halaman terpisah per menu. */}
+        <div className={section ? "min-w-0" : "hidden min-w-0 md:block"}>
+          {section && (
+            <button
+              type="button"
+              onClick={backToMenu}
+              className="flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-sm font-semibold md:hidden"
+            >
+              <ArrowLeft size={15} aria-hidden />
+              Menu Admin
+            </button>
+          )}
+          <h3 className="font-display mt-3 text-xl font-bold md:mt-0">
+            {activeMeta?.label}
+          </h3>
+
+          {data.isPending && (
+            <p className="mt-6 text-sm text-[var(--dim)]">Memuat data admin…</p>
+          )}
+          {data.isError && (
+            <p className="mt-6 text-sm text-red-600">
+              Gagal memuat data.{" "}
+              <button type="button" className="underline" onClick={() => void data.refetch()}>
+                Coba lagi
+              </button>
+            </p>
+          )}
+      {data.data && activeSection === "dashboard" && (
         <DashboardSection stats={data.data.stats} />
       )}
-      {data.data && section === "pesanan" && (
+      {data.data && activeSection === "pesanan" && (
         <OrdersSection token={token} orders={data.data.orders} />
       )}
-      {data.data && section === "menu" && (
+      {data.data && activeSection === "menu" && (
         <MenuSection
           token={token}
           brands={data.data.brands}
@@ -437,7 +577,7 @@ function AdminMain({
           variants={data.data.variants}
         />
       )}
-      {data.data && section === "hargakota" && (
+      {data.data && activeSection === "hargakota" && (
         <CityPriceSection
           token={token}
           brands={data.data.brands}
@@ -446,7 +586,7 @@ function AdminMain({
           cityPrices={data.data.cityPrices}
         />
       )}
-      {data.data && section === "bundling" && (
+      {data.data && activeSection === "bundling" && (
         <BundleSection
           token={token}
           brands={data.data.brands}
@@ -454,7 +594,7 @@ function AdminMain({
           bundles={data.data.bundles}
         />
       )}
-      {data.data && section === "outlet" && (
+      {data.data && activeSection === "outlet" && (
         <OutletSection
           token={token}
           brands={data.data.brands}
@@ -463,16 +603,16 @@ function AdminMain({
           overrides={data.data.overrides}
         />
       )}
-      {data.data && section === "brand" && (
+      {data.data && activeSection === "brand" && (
         <BrandSection token={token} brands={data.data.brands} />
       )}
-      {data.data && section === "bayar" && (
+      {data.data && activeSection === "bayar" && (
         <PaymentSection token={token} payments={data.data.payments} />
       )}
-      {data.data && section === "tampilan" && (
+      {data.data && activeSection === "tampilan" && (
         <AppearanceSection token={token} appearance={data.data.appearance} />
       )}
-      {data.data && section === "pengaturan" && (
+      {data.data && activeSection === "pengaturan" && (
         <SettingsSection
           token={token}
           adminWhatsapp={data.data.adminWhatsapp}
@@ -481,6 +621,8 @@ function AdminMain({
           storeOpen={data.data.storeOpen}
         />
       )}
+        </div>
+      </div>
     </section>
   );
 }

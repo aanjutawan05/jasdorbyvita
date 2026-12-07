@@ -7,6 +7,7 @@ import {
 } from "@hatch/space-sdk/client";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Clock,
@@ -16,6 +17,7 @@ import {
   Package,
   Plus,
   Search,
+  ShieldCheck,
   ShoppingBasket,
   Sparkles,
   Trash2,
@@ -339,7 +341,13 @@ function loadCart(): Record<string, number> {
 
 export function App() {
   const queryClient = useQueryClient();
-  const [view, setView] = useState<View>("katalog");
+  // Panel admin terpisah dari toko pelanggan: tidak ada tombol/tab admin
+  // di navigasi pelanggan. Aksesnya hanya lewat alamat langsung
+  // berakhiran #admin (mis. jasdorbyvita.store/#admin) yang diketahui
+  // pemilik, dan tetap wajib login kata sandi admin.
+  const [view, setView] = useState<View>(() =>
+    window.location.hash.startsWith("#admin") ? "admin" : "katalog",
+  );
   const [brandId, setBrandId] = useState<number | null>(null);
   const [category, setCategory] = useState<string>("Semua");
   const [search, setSearch] = useState("");
@@ -622,49 +630,92 @@ export function App() {
     setWelcomeOpen(false);
   }
 
+  // Hash #admin (dan #admin/<bagian>) adalah alamat panel admin yang
+  // terpisah; tombol Back browser / ganti hash mengikuti alamat itu.
+  useEffect(() => {
+    const onHashChange = () => {
+      setView(
+        window.location.hash.startsWith("#admin") ? "admin" : "katalog",
+      );
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  function backToStore() {
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${window.location.search}`,
+    );
+    setView("katalog");
+    window.scrollTo({ top: 0 });
+  }
+
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
 
-      {/* Tab bar */}
+      {/* Navigasi pelanggan dan panel admin terpisah: di toko hanya ada
+          tab pelanggan (tanpa pintu masuk admin); di dalam panel admin
+          tab pelanggan hilang, diganti tombol kembali ke toko. */}
       <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg)]/95 pt-safe backdrop-blur">
-        <nav
-          aria-label="Navigasi utama"
-          className="mx-auto flex max-w-3xl items-center gap-1 px-3 py-2"
-        >
-          <TabButton active={view === "katalog" || view === "checkout"} onClick={() => setView("katalog")}>
-            Katalog
-          </TabButton>
-          <TabButton active={view === "pesanan"} onClick={() => setView("pesanan")}>
-            Pesanan Saya
-          </TabButton>
-          <TabButton active={view === "admin"} onClick={() => setView("admin")}>
-            Admin
-          </TabButton>
-          <div className="ml-auto">
-            {customer ? (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-full px-3 py-1.5 text-sm font-medium text-[var(--dim)]"
-                aria-label={`Keluar dari akun ${customer.name}`}
-              >
-                {customer.name.split(" ")[0]} · Keluar
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setView("akun")}
-                className={`rounded-full px-3 py-1.5 text-sm font-semibold ${view === "akun" ? "bg-[var(--accent)] text-white" : "text-[var(--text)]"}`}
-              >
-                Masuk
-              </button>
-            )}
-          </div>
-        </nav>
+        {view === "admin" ? (
+          <nav
+            aria-label="Navigasi panel admin"
+            className="mx-auto flex max-w-6xl items-center gap-2 px-3 py-2"
+          >
+            <button
+              type="button"
+              onClick={backToStore}
+              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-[var(--dim)]"
+            >
+              <ArrowLeft size={16} aria-hidden />
+              Kembali ke Toko
+            </button>
+            <span className="ml-auto flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-sm font-bold text-white">
+              <ShieldCheck size={16} aria-hidden />
+              Panel Admin
+            </span>
+          </nav>
+        ) : (
+          <nav
+            aria-label="Navigasi utama"
+            className="mx-auto flex max-w-3xl items-center gap-1 px-3 py-2"
+          >
+            <TabButton active={view === "katalog" || view === "checkout"} onClick={() => setView("katalog")}>
+              Katalog
+            </TabButton>
+            <TabButton active={view === "pesanan"} onClick={() => setView("pesanan")}>
+              Pesanan Saya
+            </TabButton>
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {customer ? (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="max-w-28 truncate rounded-full px-2.5 py-1.5 text-sm font-medium text-[var(--dim)]"
+                  aria-label={`Keluar dari akun ${customer.name}`}
+                >
+                  {customer.name.split(" ")[0]} · Keluar
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setView("akun")}
+                  className={`rounded-full px-2.5 py-1.5 text-sm font-semibold ${view === "akun" ? "bg-[var(--accent)] text-white" : "text-[var(--text)]"}`}
+                >
+                  Masuk
+                </button>
+              )}
+            </div>
+          </nav>
+        )}
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pb-32">
+      <main
+        className={`mx-auto px-4 pb-32 ${view === "admin" ? "max-w-6xl" : "max-w-3xl"}`}
+      >
         {view === "admin" ? (
           <AdminPanel />
         ) : view === "akun" ? (
@@ -1042,7 +1093,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`rounded-full px-4 py-1.5 text-sm font-semibold ${
+      className={`whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold sm:px-4 ${
         active ? "bg-[var(--accent)] text-white" : "text-[var(--dim)]"
       }`}
     >
@@ -1340,7 +1391,7 @@ function CatalogSection({
           outlet. {priceSyncNote}{" "}
           {priceCheckedAt
             ? `Harga asli terakhir disinkronkan dari web pada ${new Date(priceCheckedAt).toLocaleString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}.`
-            : "Admin dapat menyinkronkan harga asli dari web lewat panel admin."}
+            : "Harga asli mengikuti menu resmi brand."}
         </p>
       )}
     </section>
