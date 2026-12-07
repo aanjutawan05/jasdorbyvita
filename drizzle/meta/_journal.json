@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796620779367,
+      "tag": "0001_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796620779367,
+      "tag": "0002_catalog_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796622703331,
+      "tag": "0003_add_outlets_and_per_outlet_prices",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796625761919,
+      "tag": "0004_add_variants_bundles_pickup_proof_and_outlet_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796626624854,
+      "tag": "0005_add_outlet_price_adjust_percent",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796631846479,
+      "tag": "0006_add_menu_item_image",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796633025070,
+      "tag": "0007_add_item_city_prices",
+      "breakpoints": true
+    }
+  ]
+}

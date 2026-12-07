@@ -1,0 +1,39 @@
+# Dependensi
+node_modules/
+bun.lockb
+
+# Build output — client/dist/ dan server/dist/ SENGAJA di-commit:
+# paket ini di-deploy apa adanya ke Hostinger tanpa build step, jadi
+# bundle yang sudah jadi harus ada di repo (lihat DEPLOY.md).
+client/dist-cvm/
+.space-build/
+.space-build-cvm/
+*.tsbuildinfo
+client/.tsbuildinfo.client
+server/.tsbuildinfo.server
+
+# Environment & secrets — JANGAN PERNAH commit kata sandi / token
+.env
+.env.*
+!.env.example
+
+# Database & storage lokal — berisi hash kata sandi admin & data pesanan
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+data/
+blobs/
+storage/
+media/
+
+# Cache & tooling
+.bun-cache/
+.harness/
+.space-build*
+audits/
+
+# Metadata build yang tidak dipakai aplikasi
+client/src/assets/media-generation-*.json

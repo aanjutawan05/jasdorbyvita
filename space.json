@@ -1,0 +1,9 @@
+{
+  "description": "A multi-brand coffee catalog ordering app: Kopi Kenangan, Janji Jiwa and Fore in one app, each brand with its own menu catalog, an admin panel to edit prices and logos, customer login, and orders.",
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [],
+  "name": "Jasdor by Vita",
+  "platformVersion": 31,
+  "runtime": "typescript",
+  "slug": "katalog-orderan"
+}

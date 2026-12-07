@@ -1,0 +1,82 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+:root {
+  color-scheme: light dark;
+  /* Tema bawaan: Navy & Abu (bisa diganti admin di panel — Teal Klasik
+     atau warna bebas — lewat variabel yang sama). */
+  --bg: #e8ecf1;
+  --surface: #ffffff;
+  --text: #16283f;
+  --dim: #5f7086;
+  --border: #cbd5e1;
+  --accent: #1e3a5f;
+  --accent-deep: #142a47;
+  --accent-soft: #dde5ee;
+  --deal: #e11d48;
+  --radius: 18px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0a1220;
+    --surface: #131f33;
+    --text: #e8eef6;
+    --dim: #93a5bb;
+    --border: #263650;
+    --accent: #6ea8e8;
+    --accent-deep: #9cc2f2;
+    --accent-soft: #1b2c47;
+    --deal: #fb7185;
+  }
+}
+
+.font-display {
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.price-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Gradient used by the primary call-to-action pill buttons. It follows
+   the active theme's accent variables, so the buttons recolor together
+   with the rest of the storefront when the admin switches themes. */
+.btn-teal {
+  background-image: linear-gradient(100deg, var(--accent) 0%, var(--accent-deep) 100%);
+  color: #fff;
+}
+
+/* Phone tap targets: at least 32px tall. */
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
