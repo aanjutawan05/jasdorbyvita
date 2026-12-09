@@ -1,5 +1,5 @@
 // @bun
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/core.js
+// ../node_modules/zod/v4/core/core.js
 var _a;
 function $constructor(name, initializer, params) {
   function init(inst, def) {
@@ -74,7 +74,7 @@ function config(newConfig) {
     Object.assign(globalConfig, newConfig);
   return globalConfig;
 }
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/util.js
+// ../node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
   const values = Object.entries(entries).filter(([k, _]) => numericValues.indexOf(+k) === -1).map(([_, v]) => v);
@@ -475,7 +475,7 @@ function issue(...args) {
   return { ...iss };
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/errors.js
+// ../node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -544,7 +544,7 @@ function formatError(error, mapper = (issue) => issue.message) {
   return fieldErrors;
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/parse.js
+// ../node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? { ..._ctx, async: false } : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -621,7 +621,7 @@ var _safeEncodeAsync = (_Err) => async (schema, value, _ctx) => {
 var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
   return _safeParseAsync(_Err)(schema, value, _ctx);
 };
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/regexes.js
+// ../node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][0-9a-z]{6,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -675,11 +675,10 @@ var string = (params) => {
 var integer = /^-?\d+$/;
 var number = /^-?\d+(?:\.\d+)?$/;
 var boolean = /^(?:true|false)$/i;
-var _null = /^null$/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/checks.js
+// ../node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -1068,7 +1067,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/doc.js
+// ../node_modules/zod/v4/core/doc.js
 class Doc {
   constructor(args = []) {
     this.content = [];
@@ -1106,14 +1105,14 @@ class Doc {
   }
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/versions.js
+// ../node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 4,
   patch: 3
 };
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/schemas.js
+// ../node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -1570,23 +1569,6 @@ var $ZodBoolean = /* @__PURE__ */ $constructor("$ZodBoolean", (inst, def) => {
       return payload;
     payload.issues.push({
       expected: "boolean",
-      code: "invalid_type",
-      input,
-      inst
-    });
-    return payload;
-  };
-});
-var $ZodNull = /* @__PURE__ */ $constructor("$ZodNull", (inst, def) => {
-  $ZodType.init(inst, def);
-  inst._zod.pattern = _null;
-  inst._zod.values = new Set([null]);
-  inst._zod.parse = (payload, _ctx) => {
-    const input = payload.value;
-    if (input === null)
-      return payload;
-    payload.issues.push({
-      expected: "null",
       code: "invalid_type",
       input,
       inst
@@ -2083,132 +2065,6 @@ function handleIntersectionResults(result, left, right) {
   result.value = merged.data;
   return result;
 }
-var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
-  $ZodType.init(inst, def);
-  inst._zod.parse = (payload, ctx) => {
-    const input = payload.value;
-    if (!isPlainObject(input)) {
-      payload.issues.push({
-        expected: "record",
-        code: "invalid_type",
-        input,
-        inst
-      });
-      return payload;
-    }
-    const proms = [];
-    const values = def.keyType._zod.values;
-    if (values) {
-      payload.value = {};
-      const recordKeys = new Set;
-      for (const key of values) {
-        if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
-          recordKeys.add(typeof key === "number" ? key.toString() : key);
-          const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
-          if (keyResult instanceof Promise) {
-            throw new Error("Async schemas not supported in object keys currently");
-          }
-          if (keyResult.issues.length) {
-            payload.issues.push({
-              code: "invalid_key",
-              origin: "record",
-              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
-              input: key,
-              path: [key],
-              inst
-            });
-            continue;
-          }
-          const outKey = keyResult.value;
-          const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
-          if (result instanceof Promise) {
-            proms.push(result.then((result) => {
-              if (result.issues.length) {
-                payload.issues.push(...prefixIssues(key, result.issues));
-              }
-              payload.value[outKey] = result.value;
-            }));
-          } else {
-            if (result.issues.length) {
-              payload.issues.push(...prefixIssues(key, result.issues));
-            }
-            payload.value[outKey] = result.value;
-          }
-        }
-      }
-      let unrecognized;
-      for (const key in input) {
-        if (!recordKeys.has(key)) {
-          unrecognized = unrecognized ?? [];
-          unrecognized.push(key);
-        }
-      }
-      if (unrecognized && unrecognized.length > 0) {
-        payload.issues.push({
-          code: "unrecognized_keys",
-          input,
-          inst,
-          keys: unrecognized
-        });
-      }
-    } else {
-      payload.value = {};
-      for (const key of Reflect.ownKeys(input)) {
-        if (key === "__proto__")
-          continue;
-        if (!Object.prototype.propertyIsEnumerable.call(input, key))
-          continue;
-        let keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
-        if (keyResult instanceof Promise) {
-          throw new Error("Async schemas not supported in object keys currently");
-        }
-        const checkNumericKey = typeof key === "string" && number.test(key) && keyResult.issues.length;
-        if (checkNumericKey) {
-          const retryResult = def.keyType._zod.run({ value: Number(key), issues: [] }, ctx);
-          if (retryResult instanceof Promise) {
-            throw new Error("Async schemas not supported in object keys currently");
-          }
-          if (retryResult.issues.length === 0) {
-            keyResult = retryResult;
-          }
-        }
-        if (keyResult.issues.length) {
-          if (def.mode === "loose") {
-            payload.value[key] = input[key];
-          } else {
-            payload.issues.push({
-              code: "invalid_key",
-              origin: "record",
-              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
-              input: key,
-              path: [key],
-              inst
-            });
-          }
-          continue;
-        }
-        const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
-        if (result instanceof Promise) {
-          proms.push(result.then((result) => {
-            if (result.issues.length) {
-              payload.issues.push(...prefixIssues(key, result.issues));
-            }
-            payload.value[keyResult.value] = result.value;
-          }));
-        } else {
-          if (result.issues.length) {
-            payload.issues.push(...prefixIssues(key, result.issues));
-          }
-          payload.value[keyResult.value] = result.value;
-        }
-      }
-    }
-    if (proms.length) {
-      return Promise.all(proms).then(() => payload);
-    }
-    return payload;
-  };
-});
 var $ZodEnum = /* @__PURE__ */ $constructor("$ZodEnum", (inst, def) => {
   $ZodType.init(inst, def);
   const values = getEnumValues(def.entries);
@@ -2486,23 +2342,6 @@ function handleReadonlyResult(payload) {
   payload.value = Object.freeze(payload.value);
   return payload;
 }
-var $ZodLazy = /* @__PURE__ */ $constructor("$ZodLazy", (inst, def) => {
-  $ZodType.init(inst, def);
-  defineLazy(inst._zod, "innerType", () => {
-    const d = def;
-    if (!d._cachedInner)
-      d._cachedInner = def.getter();
-    return d._cachedInner;
-  });
-  defineLazy(inst._zod, "pattern", () => inst._zod.innerType?._zod?.pattern);
-  defineLazy(inst._zod, "propValues", () => inst._zod.innerType?._zod?.propValues);
-  defineLazy(inst._zod, "optin", () => inst._zod.innerType?._zod?.optin ?? undefined);
-  defineLazy(inst._zod, "optout", () => inst._zod.innerType?._zod?.optout ?? undefined);
-  inst._zod.parse = (payload, ctx) => {
-    const inner = inst._zod.innerType;
-    return inner._zod.run(payload, ctx);
-  };
-});
 var $ZodCustom = /* @__PURE__ */ $constructor("$ZodCustom", (inst, def) => {
   $ZodCheck.init(inst, def);
   $ZodType.init(inst, def);
@@ -2533,7 +2372,7 @@ function handleRefineResult(result, payload, input, inst) {
     payload.issues.push(issue(_iss));
   }
 }
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/registries.js
+// ../node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
@@ -2583,7 +2422,7 @@ function registry() {
 }
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/api.js
+// ../node_modules/zod/v4/core/api.js
 function _string(Class, params) {
   return new Class({
     type: "string",
@@ -2849,12 +2688,6 @@ function _boolean(Class, params) {
     ...normalizeParams(params)
   });
 }
-function _null2(Class, params) {
-  return new Class({
-    type: "null",
-    ...normalizeParams(params)
-  });
-}
 function _unknown(Class) {
   return new Class({
     type: "unknown"
@@ -3038,7 +2871,7 @@ function _check(fn, params) {
   ch._zod.check = fn;
   return ch;
 }
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/to-json-schema.js
+// ../node_modules/zod/v4/core/to-json-schema.js
 function initializeContext(params) {
   let target = params?.target ?? "draft-2020-12";
   if (target === "draft-4")
@@ -3390,7 +3223,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   extractDefs(ctx, schema);
   return finalize(ctx, schema);
 };
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/core/json-schema-processors.js
+// ../node_modules/zod/v4/core/json-schema-processors.js
 var formatMap = {
   guid: "uuid",
   url: "uri",
@@ -3465,15 +3298,6 @@ var numberProcessor = (schema, ctx, _json, _params) => {
 };
 var booleanProcessor = (_schema, _ctx, json, _params) => {
   json.type = "boolean";
-};
-var nullProcessor = (_schema, ctx, json, _params) => {
-  if (ctx.target === "openapi-3.0") {
-    json.type = "string";
-    json.nullable = true;
-    json.enum = [null];
-  } else {
-    json.type = "null";
-  }
 };
 var neverProcessor = (_schema, _ctx, json, _params) => {
   json.not = {};
@@ -3616,42 +3440,6 @@ var intersectionProcessor = (schema, ctx, json, params) => {
   ];
   json.allOf = allOf;
 };
-var recordProcessor = (schema, ctx, _json, params) => {
-  const json = _json;
-  const def = schema._zod.def;
-  json.type = "object";
-  const keyType = def.keyType;
-  const keyBag = keyType._zod.bag;
-  const patterns = keyBag?.patterns;
-  if (def.mode === "loose" && patterns && patterns.size > 0) {
-    const valueSchema = process(def.valueType, ctx, {
-      ...params,
-      path: [...params.path, "patternProperties", "*"]
-    });
-    json.patternProperties = {};
-    for (const pattern of patterns) {
-      json.patternProperties[pattern.source] = valueSchema;
-    }
-  } else {
-    if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
-      json.propertyNames = process(def.keyType, ctx, {
-        ...params,
-        path: [...params.path, "propertyNames"]
-      });
-    }
-    json.additionalProperties = process(def.valueType, ctx, {
-      ...params,
-      path: [...params.path, "additionalProperties"]
-    });
-  }
-  const keyValues = keyType._zod.values;
-  if (keyValues) {
-    const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
-    if (validKeyValues.length > 0) {
-      json.required = validKeyValues;
-    }
-  }
-};
 var nullableProcessor = (schema, ctx, json, params) => {
   const def = schema._zod.def;
   const inner = process(def.innerType, ctx, params);
@@ -3718,13 +3506,7 @@ var optionalProcessor = (schema, ctx, _json, params) => {
   const seen = ctx.seen.get(schema);
   seen.ref = def.innerType;
 };
-var lazyProcessor = (schema, ctx, _json, params) => {
-  const innerType = schema._zod.innerType;
-  process(innerType, ctx, params);
-  const seen = ctx.seen.get(schema);
-  seen.ref = innerType;
-};
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/classic/iso.js
+// ../node_modules/zod/v4/classic/iso.js
 var ZodISODateTime = /* @__PURE__ */ $constructor("ZodISODateTime", (inst, def) => {
   $ZodISODateTime.init(inst, def);
   ZodStringFormat.init(inst, def);
@@ -3754,7 +3536,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/classic/errors.js
+// ../node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -3788,7 +3570,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/classic/parse.js
+// ../node_modules/zod/v4/classic/parse.js
 var parse3 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -3802,7 +3584,7 @@ var safeDecode = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/zod/v4/classic/schemas.js
+// ../node_modules/zod/v4/classic/schemas.js
 var _installedGroups = /* @__PURE__ */ new WeakMap;
 function _installLazyMethods(inst, group, methods) {
   const proto = Object.getPrototypeOf(inst);
@@ -4215,14 +3997,6 @@ var ZodBoolean = /* @__PURE__ */ $constructor("ZodBoolean", (inst, def) => {
 function boolean2(params) {
   return _boolean(ZodBoolean, params);
 }
-var ZodNull = /* @__PURE__ */ $constructor("ZodNull", (inst, def) => {
-  $ZodNull.init(inst, def);
-  ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json, params) => nullProcessor(inst, ctx, json, params);
-});
-function _null3(params) {
-  return _null2(ZodNull, params);
-}
 var ZodUnknown = /* @__PURE__ */ $constructor("ZodUnknown", (inst, def) => {
   $ZodUnknown.init(inst, def);
   ZodType.init(inst, def);
@@ -4345,29 +4119,6 @@ function intersection(left, right) {
     type: "intersection",
     left,
     right
-  });
-}
-var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
-  $ZodRecord.init(inst, def);
-  ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json, params) => recordProcessor(inst, ctx, json, params);
-  inst.keyType = def.keyType;
-  inst.valueType = def.valueType;
-});
-function record(keyType, valueType, params) {
-  if (!valueType || !valueType._zod) {
-    return new ZodRecord({
-      type: "record",
-      keyType: string2(),
-      valueType: keyType,
-      ...normalizeParams(valueType)
-    });
-  }
-  return new ZodRecord({
-    type: "record",
-    keyType,
-    valueType,
-    ...normalizeParams(params)
   });
 }
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
@@ -4597,18 +4348,6 @@ function readonly(innerType) {
     innerType
   });
 }
-var ZodLazy = /* @__PURE__ */ $constructor("ZodLazy", (inst, def) => {
-  $ZodLazy.init(inst, def);
-  ZodType.init(inst, def);
-  inst._zod.processJSONSchema = (ctx, json, params) => lazyProcessor(inst, ctx, json, params);
-  inst.unwrap = () => inst._zod.def.getter();
-});
-function lazy(getter) {
-  return new ZodLazy({
-    type: "lazy",
-    getter
-  });
-}
 var ZodCustom = /* @__PURE__ */ $constructor("ZodCustom", (inst, def) => {
   $ZodCustom.init(inst, def);
   ZodType.init(inst, def);
@@ -4620,28 +4359,20 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-function json(params) {
-  const jsonSchema = lazy(() => {
-    return union([string2(params), number2(), boolean2(), _null3(), array(jsonSchema), record(string2(), jsonSchema)]);
-  });
-  return jsonSchema;
-}
-// ../../../../../ts-spaces/katalog-orderan/node_modules/@hatch/space-sdk/dist/server-contract.js
+// ../packages/space-sdk/src/index.ts
 var ACTION_BRAND = "@hatch/space-sdk/action/v1";
-var LEGACY_ACTION_BRAND = Symbol.for("@hatch/space-sdk/action");
-function createDefineAction() {
-  return function defineAction(spec) {
-    return {
-      __brand: ACTION_BRAND,
-      request: spec.request,
-      response: spec.response,
-      ...spec.description !== undefined ? { description: spec.description } : {},
-      ...spec.privileged !== undefined ? { privileged: spec.privileged } : {},
-      handler: spec.handler
-    };
+function defineAction(spec) {
+  return {
+    __brand: ACTION_BRAND,
+    request: spec.request,
+    response: spec.response,
+    ...spec.description !== undefined ? { description: spec.description } : {},
+    ...spec.privileged !== undefined ? { privileged: spec.privileged } : {},
+    handler: spec.handler
   };
 }
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/entity.js
+
+// ../node_modules/drizzle-orm/entity.js
 var entityKind = Symbol.for("drizzle:entityKind");
 var hasOwnEntityKind = Symbol.for("drizzle:hasOwnEntityKind");
 function is(value, type) {
@@ -4666,7 +4397,7 @@ function is(value, type) {
   return false;
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/column.js
+// ../node_modules/drizzle-orm/column.js
 class Column {
   constructor(table, config) {
     this.table = table;
@@ -4716,21 +4447,77 @@ class Column {
   }
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/table.utils.js
+// ../node_modules/drizzle-orm/column-builder.js
+class ColumnBuilder {
+  static [entityKind] = "ColumnBuilder";
+  config;
+  constructor(name, dataType, columnType) {
+    this.config = {
+      name,
+      keyAsName: name === "",
+      notNull: false,
+      default: undefined,
+      hasDefault: false,
+      primaryKey: false,
+      isUnique: false,
+      uniqueName: undefined,
+      uniqueType: undefined,
+      dataType,
+      columnType,
+      generated: undefined
+    };
+  }
+  $type() {
+    return this;
+  }
+  notNull() {
+    this.config.notNull = true;
+    return this;
+  }
+  default(value) {
+    this.config.default = value;
+    this.config.hasDefault = true;
+    return this;
+  }
+  $defaultFn(fn) {
+    this.config.defaultFn = fn;
+    this.config.hasDefault = true;
+    return this;
+  }
+  $default = this.$defaultFn;
+  $onUpdateFn(fn) {
+    this.config.onUpdateFn = fn;
+    this.config.hasDefault = true;
+    return this;
+  }
+  $onUpdate = this.$onUpdateFn;
+  primaryKey() {
+    this.config.primaryKey = true;
+    this.config.notNull = true;
+    return this;
+  }
+  setName(name) {
+    if (this.config.name !== "")
+      return;
+    this.config.name = name;
+  }
+}
+
+// ../node_modules/drizzle-orm/table.utils.js
 var TableName = Symbol.for("drizzle:Name");
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/tracing-utils.js
+// ../node_modules/drizzle-orm/tracing-utils.js
 function iife(fn, ...args) {
   return fn(...args);
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/pg-core/columns/enum.js
+// ../node_modules/drizzle-orm/pg-core/columns/enum.js
 var isPgEnumSym = Symbol.for("drizzle:isPgEnum");
 function isPgEnum(obj) {
   return !!obj && typeof obj === "function" && isPgEnumSym in obj && obj[isPgEnumSym] === true;
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/subquery.js
+// ../node_modules/drizzle-orm/subquery.js
 class Subquery {
   static [entityKind] = "Subquery";
   constructor(sql, fields, alias, isWith = false, usedTables = []) {
@@ -4745,10 +4532,10 @@ class Subquery {
   }
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/version.js
+// ../node_modules/drizzle-orm/version.js
 var version2 = "0.45.2";
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/tracing.js
+// ../node_modules/drizzle-orm/tracing.js
 var otel;
 var rawTracer;
 var tracer = {
@@ -4775,10 +4562,10 @@ var tracer = {
   }
 };
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/view-common.js
+// ../node_modules/drizzle-orm/view-common.js
 var ViewBaseConfig = Symbol.for("drizzle:ViewBaseConfig");
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/table.js
+// ../node_modules/drizzle-orm/table.js
 var Schema = Symbol.for("drizzle:Schema");
 var Columns = Symbol.for("drizzle:Columns");
 var ExtraConfigColumns = Symbol.for("drizzle:ExtraConfigColumns");
@@ -4816,7 +4603,7 @@ class Table {
   }
 }
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/drizzle-orm/sql/sql.js
+// ../node_modules/drizzle-orm/sql/sql.js
 function isSQLWrapper(value) {
   return value !== null && value !== undefined && typeof value.getSQL === "function";
 }
@@ -5048,6 +4835,9 @@ class Name {
     return new SQL([this]);
   }
 }
+function isDriverValueEncoder(value) {
+  return typeof value === "object" && value !== null && "mapToDriverValue" in value && typeof value.mapToDriverValue === "function";
+}
 var noopDecoder = {
   mapFromDriverValue: (value) => value
 };
@@ -5176,954 +4966,6 @@ Subquery.prototype.getSQL = function() {
   return new SQL([this]);
 };
 
-// ../../../../../ts-spaces/katalog-orderan/node_modules/@hatch/space-sdk/dist/saved_product_lists.js
-var SAVED_PRODUCT_LISTS_OWNER_ONLY_CODE = "saved_product_lists_owner_only";
-var SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND = "@hatch/space-sdk/SavedProductListsUnavailableError/v1";
-
-class SavedProductListsUnavailableError extends Error {
-  __brand = SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND;
-  code = SAVED_PRODUCT_LISTS_OWNER_ONLY_CODE;
-  constructor(message = "Live saved products are available only to the Space owner", options) {
-    super(message, options);
-    this.name = "SavedProductListsUnavailableError";
-  }
-  static is(value) {
-    if (value instanceof SavedProductListsUnavailableError)
-      return true;
-    return typeof value === "object" && value !== null && value.__brand === SAVED_PRODUCT_LISTS_UNAVAILABLE_BRAND;
-  }
-}
-var CHECKED_FIELDS = ["name", "price", "sale_price", "currency"];
-function sameSave(a, b) {
-  return a.product.citation_id !== undefined && a.product.citation_id === b.product.citation_id && a.product.url === b.product.url && a.savedAt !== null && a.savedAt === b.savedAt;
-}
-function mergeSavedProductListsCache(previous, next) {
-  if (!previous)
-    return next;
-  return {
-    lists: next.lists.map((list) => {
-      const earlier = previous.lists.find((candidate) => candidate.list === list.list);
-      if (!earlier)
-        return list;
-      return {
-        ...list,
-        items: list.items.map((item) => {
-          if (item.product.type !== "catalog" || item.price !== "saved" && item.price !== "refreshing") {
-            return item;
-          }
-          const checked = earlier.items.find((candidate) => (candidate.price === "current" || candidate.price === "cached") && sameSave(candidate, item));
-          if (!checked)
-            return item;
-          const product = { ...item.product };
-          for (const field of CHECKED_FIELDS) {
-            if (checked.product[field] === undefined)
-              delete product[field];
-            else
-              product[field] = checked.product[field];
-          }
-          return { ...item, product, price: "cached" };
-        })
-      };
-    })
-  };
-}
-
-// ../../../../../ts-spaces/katalog-orderan/node_modules/@hatch/space-sdk/dist/saved_products_action.js
-var MAX_LISTS = 20;
-var MAX_LIST_NAME_BYTES = 256;
-var CACHE_TABLE = "hatch_saved_products";
-var IMAGE_KEY = /^saved-products\/[0-9a-f]{64}\.img$/;
-var IMAGE_CONTENT_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-var MAX_COMMIT_ATTEMPTS = 5;
-var displayMessage = string2().refine((message) => message.trim().length > 0);
-var savedProductsMessagesSchema = object({
-  currentPrice: displayMessage,
-  lastCheckedPrice: displayMessage,
-  savedPrice: displayMessage,
-  snapshotNotice: displayMessage,
-  unavailableNotice: displayMessage,
-  ownerSharedCopyNotice: displayMessage
-});
-var ENGLISH_MESSAGES = {
-  currentPrice: "Current price",
-  lastCheckedPrice: "Last checked price",
-  savedPrice: "Saved price",
-  snapshotNotice: "These are the saved products from the owner's last visit; prices may have changed since.",
-  unavailableNotice: "Saved products aren't available in this copy.",
-  ownerSharedCopyNotice: "This is your shared copy. Open the original Space in Muse to see live saved products."
-};
-var SAVED_PRODUCTS_REQUEST_SCHEMA = object({}).strict();
-var PRODUCT_SCHEMA = object({
-  type: _enum(["catalog", "marketplace", "browser"]),
-  url: string2(),
-  name: string2(),
-  image_url: string2().nullable().optional(),
-  citation_id: string2().optional(),
-  product_id: string2().optional(),
-  provider: string2().optional(),
-  retailer_name: string2().optional(),
-  brand: string2().optional(),
-  price: string2().optional(),
-  sale_price: string2().optional(),
-  currency: string2().optional()
-}).catchall(json());
-var SAVED_PRODUCTS_RESPONSE_SCHEMA = object({
-  lists: array(object({
-    list: string2(),
-    missing: boolean2(),
-    items: array(object({
-      product: PRODUCT_SCHEMA,
-      image: string2().nullable(),
-      priceLabel: string2().nullable()
-    }))
-  })),
-  snapshotAt: string2().nullable(),
-  notice: string2().nullable()
-});
-function savedProductsActionFor() {
-  const defineAction = createDefineAction();
-  return function savedProductsAction(options) {
-    const configured = options?.messages;
-    const messages = configured === "en" ? ENGLISH_MESSAGES : authoredMessages(configured);
-    const selection = selectionOf(options);
-    return defineAction({
-      request: SAVED_PRODUCTS_REQUEST_SCHEMA,
-      response: SAVED_PRODUCTS_RESPONSE_SCHEMA,
-      description: "Returns the owner's saved product lists for this page: live for the owner, and the owner's last saved copy for anyone else.",
-      handler: (ctx) => readSavedProducts(ctx, selection, messages)
-    });
-  };
-}
-function authoredMessages(configured) {
-  const result = savedProductsMessagesSchema.safeParse(configured);
-  if (!result.success) {
-    throw new TypeError(`savedProductsAction requires messages: "en" for an English Space or all six display messages in the Space's language`);
-  }
-  return result.data;
-}
-function selectionOf(options) {
-  if (options.lists === undefined)
-    return { key: "declared", lists: [] };
-  const lists = [...options.lists];
-  if (lists.length === 0 || lists.length > MAX_LISTS) {
-    throw new TypeError("savedProductsAction takes 1 to 20 list names");
-  }
-  const encoder = new TextEncoder;
-  for (const name of lists) {
-    if (typeof name !== "string" || name.length === 0 || encoder.encode(name).length > MAX_LIST_NAME_BYTES) {
-      throw new TypeError("savedProductsAction takes list names of 1 to 256 UTF-8 bytes");
-    }
-  }
-  if (new Set(lists).size !== lists.length) {
-    throw new TypeError("savedProductsAction takes unique list names");
-  }
-  return { key: `lists:${JSON.stringify(lists)}`, lists };
-}
-async function readSavedProducts(ctx, selection, messages) {
-  const startedMs = Date.now();
-  let live;
-  try {
-    live = await ctx.tool.saved_product_lists(selection.lists);
-  } catch (error) {
-    if (!SavedProductListsUnavailableError.is(error))
-      throw error;
-    return savedCopy(ctx, selection, messages);
-  }
-  const lists = await commitLiveRead(ctx, selection, live, startedMs);
-  return {
-    lists: await publicLists(ctx, lists, { live: true, messages }),
-    snapshotAt: null,
-    notice: null
-  };
-}
-async function savedCopy(ctx, selection, messages) {
-  const ownerCopy = ctx.viewer?.source === "cloudflare" && ctx.viewer.isOwner === true;
-  const unavailable = { lists: [], snapshotAt: null, notice: ownerCopy ? messages.ownerSharedCopyNotice : messages.unavailableNotice };
-  const declared = ctx.savedProductLists;
-  const names = selection.lists.length === 0 ? declared : selection.lists;
-  if (declared === undefined || names === undefined || names.some((name) => !declared.includes(name))) {
-    return unavailable;
-  }
-  const db = ctx.db();
-  const row = await cacheTableExists(db) ? await readRow(db, selection) : null;
-  if (row === null)
-    return unavailable;
-  const saved = new Map(row.lists.lists.map((list) => [list.list, list]));
-  const lists = names.flatMap((name) => saved.get(name) ?? []);
-  if (lists.length === 0)
-    return unavailable;
-  return {
-    lists: await publicLists(ctx, { lists }, { live: false, messages }),
-    snapshotAt: row.readAt,
-    notice: ownerCopy ? messages.ownerSharedCopyNotice : messages.snapshotNotice
-  };
-}
-async function commitLiveRead(ctx, selection, live, startedMs) {
-  const db = ctx.db();
-  await db.run(sql`CREATE TABLE IF NOT EXISTS hatch_saved_products (
-      selection TEXT PRIMARY KEY NOT NULL,
-      revision INTEGER NOT NULL,
-      started_ms INTEGER NOT NULL,
-      read_at TEXT NOT NULL,
-      fingerprint TEXT NOT NULL,
-      lists TEXT NOT NULL
-    )`);
-  const readAt = new Date().toISOString();
-  const fresh = withoutPhotoUrls(live);
-  for (let attempt = 0;attempt < MAX_COMMIT_ATTEMPTS; attempt += 1) {
-    const row = await readRow(db, selection);
-    if (row !== null && row.startedMs > startedMs)
-      return row.lists;
-    const merged = mergeSavedProductListsCache(row?.lists, fresh);
-    const fingerprint = await fingerprintOf(merged);
-    const body = JSON.stringify(merged);
-    const committed = row === null ? await db.all(sql`INSERT INTO hatch_saved_products (selection, revision, started_ms, read_at, fingerprint, lists)
-              VALUES (${selection.key}, 1, ${startedMs}, ${readAt}, ${fingerprint}, ${body})
-              ON CONFLICT(selection) DO NOTHING RETURNING revision`) : await db.all(sql`UPDATE hatch_saved_products
-              SET revision = revision + 1, started_ms = ${startedMs}, read_at = ${readAt},
-                fingerprint = ${fingerprint}, lists = ${body}
-              WHERE selection = ${selection.key} AND revision = ${row.revision} RETURNING revision`);
-    if (committed.length === 0)
-      continue;
-    if (row?.fingerprint !== fingerprint)
-      ctx.invalidateQueries();
-    return merged;
-  }
-  throw new Error("the saved products cache kept changing during this read; try again");
-}
-async function cacheTableExists(db) {
-  const rows = await db.all(sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${CACHE_TABLE}`);
-  return rows.length > 0;
-}
-var STORED_ITEM = object({
-  product: PRODUCT_SCHEMA,
-  image: _null3(),
-  imageKey: string2().regex(IMAGE_KEY).nullable(),
-  imageVersion: string2().min(1).nullable(),
-  savedAt: string2().nullable(),
-  price: _enum(["current", "saved", "refreshing", "cached"])
-});
-var STORED_LISTS = object({
-  lists: array(object({ list: string2(), missing: boolean2(), items: array(STORED_ITEM) }))
-});
-var STORED_ROW = object({
-  revision: number2().int(),
-  started_ms: number2().int(),
-  read_at: string2(),
-  fingerprint: string2(),
-  lists: string2()
-});
-async function readRow(db, selection) {
-  const rows = await db.all(sql`SELECT revision, started_ms, read_at, fingerprint, lists FROM hatch_saved_products
-      WHERE selection = ${selection.key}`);
-  if (rows.length === 0)
-    return null;
-  const row = STORED_ROW.safeParse(rows[0]);
-  let lists;
-  try {
-    lists = row.success ? JSON.parse(row.data.lists) : undefined;
-  } catch {
-    lists = undefined;
-  }
-  const parsed = STORED_LISTS.safeParse(lists);
-  if (!row.success || !parsed.success) {
-    throw new Error("the saved products cache in this Space's database is unreadable");
-  }
-  return {
-    revision: row.data.revision,
-    startedMs: row.data.started_ms,
-    readAt: row.data.read_at,
-    fingerprint: row.data.fingerprint,
-    lists: parsed.data
-  };
-}
-function withoutPhotoUrls(lists) {
-  return {
-    lists: lists.lists.map((list) => ({
-      ...list,
-      items: list.items.map((item) => ({ ...item, image: null }))
-    }))
-  };
-}
-async function fingerprintOf(lists) {
-  const shown = lists.lists.map((list) => ({
-    list: list.list,
-    missing: list.missing,
-    items: list.items.map((item) => {
-      const { image_url: _expiring, ...product } = item.product;
-      return {
-        product,
-        imageKey: item.imageKey,
-        imageVersion: item.imageVersion,
-        savedAt: item.savedAt,
-        price: item.price === "current" || item.price === "cached" ? "checked" : "saved"
-      };
-    })
-  }));
-  const bytes = new TextEncoder().encode(canonicalJson(shown));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-function canonicalJson(value) {
-  if (Array.isArray(value))
-    return `[${value.map(canonicalJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value).filter(([, field]) => field !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
-    return `{${entries.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-async function publicLists(ctx, lists, { live, messages }) {
-  const photos = new Map;
-  const photo = (item) => {
-    const { imageKey: key, imageVersion: version } = item;
-    if (key === null || version === null)
-      return Promise.resolve(null);
-    const cacheKey = `${key}
-${version}`;
-    let url = photos.get(cacheKey);
-    if (url === undefined) {
-      url = live ? versionedUrl(ctx, key, version) : storedPhotoUrl(ctx, key);
-      photos.set(cacheKey, url);
-    }
-    return url;
-  };
-  return Promise.all(lists.lists.map(async (list) => ({
-    list: list.list,
-    missing: list.missing,
-    items: await Promise.all(list.items.map(async (item) => ({
-      product: item.product,
-      image: await photo(item),
-      priceLabel: priceLabel(item, live, messages)
-    })))
-  })));
-}
-async function storedPhotoUrl(ctx, key) {
-  const stored = await ctx.blobs.head(key);
-  if (stored === null || stored.key !== key || !IMAGE_CONTENT_TYPES.has(stored.contentType) || stored.size <= 0 || stored.etag.length === 0) {
-    return null;
-  }
-  return versionedUrl(ctx, key, stored.etag);
-}
-async function versionedUrl(ctx, key, version) {
-  const url = await ctx.blobs.getUrl(key);
-  const hash = url.indexOf("#");
-  const [base, fragment] = hash === -1 ? [url, ""] : [url.slice(0, hash), url.slice(hash)];
-  return `${base}${base.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}${fragment}`;
-}
-function priceLabel(item, live, messages) {
-  const { price, sale_price: sale } = item.product;
-  if (!price && !sale)
-    return null;
-  switch (item.price) {
-    case "current":
-      return live ? messages.currentPrice : messages.lastCheckedPrice;
-    case "cached":
-      return messages.lastCheckedPrice;
-    case "saved":
-    case "refreshing":
-      return messages.savedPrice;
-  }
-}
-
-// ../../../../../ts-spaces/katalog-orderan/node_modules/@hatch/space-sdk/dist/index.js
-var defineAction = createDefineAction();
-var savedProductsAction = savedProductsActionFor();
-
-// ../node_modules/drizzle-orm/entity.js
-var entityKind2 = Symbol.for("drizzle:entityKind");
-var hasOwnEntityKind2 = Symbol.for("drizzle:hasOwnEntityKind");
-function is2(value, type) {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  if (value instanceof type) {
-    return true;
-  }
-  if (!Object.prototype.hasOwnProperty.call(type, entityKind2)) {
-    throw new Error(`Class "${type.name ?? "<unknown>"}" doesn't look like a Drizzle entity. If this is incorrect and the class is provided by Drizzle, please report this as a bug.`);
-  }
-  let cls = Object.getPrototypeOf(value).constructor;
-  if (cls) {
-    while (cls) {
-      if (entityKind2 in cls && cls[entityKind2] === type[entityKind2]) {
-        return true;
-      }
-      cls = Object.getPrototypeOf(cls);
-    }
-  }
-  return false;
-}
-
-// ../node_modules/drizzle-orm/column.js
-class Column2 {
-  constructor(table, config) {
-    this.table = table;
-    this.config = config;
-    this.name = config.name;
-    this.keyAsName = config.keyAsName;
-    this.notNull = config.notNull;
-    this.default = config.default;
-    this.defaultFn = config.defaultFn;
-    this.onUpdateFn = config.onUpdateFn;
-    this.hasDefault = config.hasDefault;
-    this.primary = config.primaryKey;
-    this.isUnique = config.isUnique;
-    this.uniqueName = config.uniqueName;
-    this.uniqueType = config.uniqueType;
-    this.dataType = config.dataType;
-    this.columnType = config.columnType;
-    this.generated = config.generated;
-    this.generatedIdentity = config.generatedIdentity;
-  }
-  static [entityKind2] = "Column";
-  name;
-  keyAsName;
-  primary;
-  notNull;
-  default;
-  defaultFn;
-  onUpdateFn;
-  hasDefault;
-  isUnique;
-  uniqueName;
-  uniqueType;
-  dataType;
-  columnType;
-  enumValues = undefined;
-  generated = undefined;
-  generatedIdentity = undefined;
-  config;
-  mapFromDriverValue(value) {
-    return value;
-  }
-  mapToDriverValue(value) {
-    return value;
-  }
-  shouldDisableInsert() {
-    return this.config.generated !== undefined && this.config.generated.type !== "byDefault";
-  }
-}
-
-// ../node_modules/drizzle-orm/column-builder.js
-class ColumnBuilder {
-  static [entityKind2] = "ColumnBuilder";
-  config;
-  constructor(name, dataType, columnType) {
-    this.config = {
-      name,
-      keyAsName: name === "",
-      notNull: false,
-      default: undefined,
-      hasDefault: false,
-      primaryKey: false,
-      isUnique: false,
-      uniqueName: undefined,
-      uniqueType: undefined,
-      dataType,
-      columnType,
-      generated: undefined
-    };
-  }
-  $type() {
-    return this;
-  }
-  notNull() {
-    this.config.notNull = true;
-    return this;
-  }
-  default(value) {
-    this.config.default = value;
-    this.config.hasDefault = true;
-    return this;
-  }
-  $defaultFn(fn) {
-    this.config.defaultFn = fn;
-    this.config.hasDefault = true;
-    return this;
-  }
-  $default = this.$defaultFn;
-  $onUpdateFn(fn) {
-    this.config.onUpdateFn = fn;
-    this.config.hasDefault = true;
-    return this;
-  }
-  $onUpdate = this.$onUpdateFn;
-  primaryKey() {
-    this.config.primaryKey = true;
-    this.config.notNull = true;
-    return this;
-  }
-  setName(name) {
-    if (this.config.name !== "")
-      return;
-    this.config.name = name;
-  }
-}
-
-// ../node_modules/drizzle-orm/table.utils.js
-var TableName2 = Symbol.for("drizzle:Name");
-
-// ../node_modules/drizzle-orm/tracing-utils.js
-function iife2(fn, ...args) {
-  return fn(...args);
-}
-
-// ../node_modules/drizzle-orm/pg-core/columns/enum.js
-var isPgEnumSym2 = Symbol.for("drizzle:isPgEnum");
-function isPgEnum2(obj) {
-  return !!obj && typeof obj === "function" && isPgEnumSym2 in obj && obj[isPgEnumSym2] === true;
-}
-
-// ../node_modules/drizzle-orm/subquery.js
-class Subquery2 {
-  static [entityKind2] = "Subquery";
-  constructor(sql, fields, alias, isWith = false, usedTables = []) {
-    this._ = {
-      brand: "Subquery",
-      sql,
-      selectedFields: fields,
-      alias,
-      isWith,
-      usedTables
-    };
-  }
-}
-
-// ../node_modules/drizzle-orm/version.js
-var version3 = "0.45.2";
-
-// ../node_modules/drizzle-orm/tracing.js
-var otel2;
-var rawTracer2;
-var tracer2 = {
-  startActiveSpan(name, fn) {
-    if (!otel2) {
-      return fn();
-    }
-    if (!rawTracer2) {
-      rawTracer2 = otel2.trace.getTracer("drizzle-orm", version3);
-    }
-    return iife2((otel2, rawTracer2) => rawTracer2.startActiveSpan(name, (span) => {
-      try {
-        return fn(span);
-      } catch (e) {
-        span.setStatus({
-          code: otel2.SpanStatusCode.ERROR,
-          message: e instanceof Error ? e.message : "Unknown error"
-        });
-        throw e;
-      } finally {
-        span.end();
-      }
-    }), otel2, rawTracer2);
-  }
-};
-
-// ../node_modules/drizzle-orm/view-common.js
-var ViewBaseConfig2 = Symbol.for("drizzle:ViewBaseConfig");
-
-// ../node_modules/drizzle-orm/table.js
-var Schema2 = Symbol.for("drizzle:Schema");
-var Columns2 = Symbol.for("drizzle:Columns");
-var ExtraConfigColumns2 = Symbol.for("drizzle:ExtraConfigColumns");
-var OriginalName2 = Symbol.for("drizzle:OriginalName");
-var BaseName2 = Symbol.for("drizzle:BaseName");
-var IsAlias2 = Symbol.for("drizzle:IsAlias");
-var ExtraConfigBuilder2 = Symbol.for("drizzle:ExtraConfigBuilder");
-var IsDrizzleTable2 = Symbol.for("drizzle:IsDrizzleTable");
-
-class Table2 {
-  static [entityKind2] = "Table";
-  static Symbol = {
-    Name: TableName2,
-    Schema: Schema2,
-    OriginalName: OriginalName2,
-    Columns: Columns2,
-    ExtraConfigColumns: ExtraConfigColumns2,
-    BaseName: BaseName2,
-    IsAlias: IsAlias2,
-    ExtraConfigBuilder: ExtraConfigBuilder2
-  };
-  [TableName2];
-  [OriginalName2];
-  [Schema2];
-  [Columns2];
-  [ExtraConfigColumns2];
-  [BaseName2];
-  [IsAlias2] = false;
-  [IsDrizzleTable2] = true;
-  [ExtraConfigBuilder2] = undefined;
-  constructor(name, schema, baseName) {
-    this[TableName2] = this[OriginalName2] = name;
-    this[Schema2] = schema;
-    this[BaseName2] = baseName;
-  }
-}
-
-// ../node_modules/drizzle-orm/sql/sql.js
-function isSQLWrapper2(value) {
-  return value !== null && value !== undefined && typeof value.getSQL === "function";
-}
-function mergeQueries2(queries) {
-  const result = { sql: "", params: [] };
-  for (const query of queries) {
-    result.sql += query.sql;
-    result.params.push(...query.params);
-    if (query.typings?.length) {
-      if (!result.typings) {
-        result.typings = [];
-      }
-      result.typings.push(...query.typings);
-    }
-  }
-  return result;
-}
-
-class StringChunk2 {
-  static [entityKind2] = "StringChunk";
-  value;
-  constructor(value) {
-    this.value = Array.isArray(value) ? value : [value];
-  }
-  getSQL() {
-    return new SQL2([this]);
-  }
-}
-
-class SQL2 {
-  constructor(queryChunks) {
-    this.queryChunks = queryChunks;
-    for (const chunk of queryChunks) {
-      if (is2(chunk, Table2)) {
-        const schemaName = chunk[Table2.Symbol.Schema];
-        this.usedTables.push(schemaName === undefined ? chunk[Table2.Symbol.Name] : schemaName + "." + chunk[Table2.Symbol.Name]);
-      }
-    }
-  }
-  static [entityKind2] = "SQL";
-  decoder = noopDecoder2;
-  shouldInlineParams = false;
-  usedTables = [];
-  append(query) {
-    this.queryChunks.push(...query.queryChunks);
-    return this;
-  }
-  toQuery(config) {
-    return tracer2.startActiveSpan("drizzle.buildSQL", (span) => {
-      const query = this.buildQueryFromSourceParams(this.queryChunks, config);
-      span?.setAttributes({
-        "drizzle.query.text": query.sql,
-        "drizzle.query.params": JSON.stringify(query.params)
-      });
-      return query;
-    });
-  }
-  buildQueryFromSourceParams(chunks, _config) {
-    const config = Object.assign({}, _config, {
-      inlineParams: _config.inlineParams || this.shouldInlineParams,
-      paramStartIndex: _config.paramStartIndex || { value: 0 }
-    });
-    const {
-      casing,
-      escapeName,
-      escapeParam,
-      prepareTyping,
-      inlineParams,
-      paramStartIndex
-    } = config;
-    return mergeQueries2(chunks.map((chunk) => {
-      if (is2(chunk, StringChunk2)) {
-        return { sql: chunk.value.join(""), params: [] };
-      }
-      if (is2(chunk, Name2)) {
-        return { sql: escapeName(chunk.value), params: [] };
-      }
-      if (chunk === undefined) {
-        return { sql: "", params: [] };
-      }
-      if (Array.isArray(chunk)) {
-        const result = [new StringChunk2("(")];
-        for (const [i, p] of chunk.entries()) {
-          result.push(p);
-          if (i < chunk.length - 1) {
-            result.push(new StringChunk2(", "));
-          }
-        }
-        result.push(new StringChunk2(")"));
-        return this.buildQueryFromSourceParams(result, config);
-      }
-      if (is2(chunk, SQL2)) {
-        return this.buildQueryFromSourceParams(chunk.queryChunks, {
-          ...config,
-          inlineParams: inlineParams || chunk.shouldInlineParams
-        });
-      }
-      if (is2(chunk, Table2)) {
-        const schemaName = chunk[Table2.Symbol.Schema];
-        const tableName = chunk[Table2.Symbol.Name];
-        return {
-          sql: schemaName === undefined || chunk[IsAlias2] ? escapeName(tableName) : escapeName(schemaName) + "." + escapeName(tableName),
-          params: []
-        };
-      }
-      if (is2(chunk, Column2)) {
-        const columnName = casing.getColumnCasing(chunk);
-        if (_config.invokeSource === "indexes") {
-          return { sql: escapeName(columnName), params: [] };
-        }
-        const schemaName = chunk.table[Table2.Symbol.Schema];
-        return {
-          sql: chunk.table[IsAlias2] || schemaName === undefined ? escapeName(chunk.table[Table2.Symbol.Name]) + "." + escapeName(columnName) : escapeName(schemaName) + "." + escapeName(chunk.table[Table2.Symbol.Name]) + "." + escapeName(columnName),
-          params: []
-        };
-      }
-      if (is2(chunk, View2)) {
-        const schemaName = chunk[ViewBaseConfig2].schema;
-        const viewName = chunk[ViewBaseConfig2].name;
-        return {
-          sql: schemaName === undefined || chunk[ViewBaseConfig2].isAlias ? escapeName(viewName) : escapeName(schemaName) + "." + escapeName(viewName),
-          params: []
-        };
-      }
-      if (is2(chunk, Param2)) {
-        if (is2(chunk.value, Placeholder2)) {
-          return { sql: escapeParam(paramStartIndex.value++, chunk), params: [chunk], typings: ["none"] };
-        }
-        const mappedValue = chunk.value === null ? null : chunk.encoder.mapToDriverValue(chunk.value);
-        if (is2(mappedValue, SQL2)) {
-          return this.buildQueryFromSourceParams([mappedValue], config);
-        }
-        if (inlineParams) {
-          return { sql: this.mapInlineParam(mappedValue, config), params: [] };
-        }
-        let typings = ["none"];
-        if (prepareTyping) {
-          typings = [prepareTyping(chunk.encoder)];
-        }
-        return { sql: escapeParam(paramStartIndex.value++, mappedValue), params: [mappedValue], typings };
-      }
-      if (is2(chunk, Placeholder2)) {
-        return { sql: escapeParam(paramStartIndex.value++, chunk), params: [chunk], typings: ["none"] };
-      }
-      if (is2(chunk, SQL2.Aliased) && chunk.fieldAlias !== undefined) {
-        return { sql: escapeName(chunk.fieldAlias), params: [] };
-      }
-      if (is2(chunk, Subquery2)) {
-        if (chunk._.isWith) {
-          return { sql: escapeName(chunk._.alias), params: [] };
-        }
-        return this.buildQueryFromSourceParams([
-          new StringChunk2("("),
-          chunk._.sql,
-          new StringChunk2(") "),
-          new Name2(chunk._.alias)
-        ], config);
-      }
-      if (isPgEnum2(chunk)) {
-        if (chunk.schema) {
-          return { sql: escapeName(chunk.schema) + "." + escapeName(chunk.enumName), params: [] };
-        }
-        return { sql: escapeName(chunk.enumName), params: [] };
-      }
-      if (isSQLWrapper2(chunk)) {
-        if (chunk.shouldOmitSQLParens?.()) {
-          return this.buildQueryFromSourceParams([chunk.getSQL()], config);
-        }
-        return this.buildQueryFromSourceParams([
-          new StringChunk2("("),
-          chunk.getSQL(),
-          new StringChunk2(")")
-        ], config);
-      }
-      if (inlineParams) {
-        return { sql: this.mapInlineParam(chunk, config), params: [] };
-      }
-      return { sql: escapeParam(paramStartIndex.value++, chunk), params: [chunk], typings: ["none"] };
-    }));
-  }
-  mapInlineParam(chunk, { escapeString }) {
-    if (chunk === null) {
-      return "null";
-    }
-    if (typeof chunk === "number" || typeof chunk === "boolean") {
-      return chunk.toString();
-    }
-    if (typeof chunk === "string") {
-      return escapeString(chunk);
-    }
-    if (typeof chunk === "object") {
-      const mappedValueAsString = chunk.toString();
-      if (mappedValueAsString === "[object Object]") {
-        return escapeString(JSON.stringify(chunk));
-      }
-      return escapeString(mappedValueAsString);
-    }
-    throw new Error("Unexpected param value: " + chunk);
-  }
-  getSQL() {
-    return this;
-  }
-  as(alias) {
-    if (alias === undefined) {
-      return this;
-    }
-    return new SQL2.Aliased(this, alias);
-  }
-  mapWith(decoder) {
-    this.decoder = typeof decoder === "function" ? { mapFromDriverValue: decoder } : decoder;
-    return this;
-  }
-  inlineParams() {
-    this.shouldInlineParams = true;
-    return this;
-  }
-  if(condition) {
-    return condition ? this : undefined;
-  }
-}
-
-class Name2 {
-  constructor(value) {
-    this.value = value;
-  }
-  static [entityKind2] = "Name";
-  brand;
-  getSQL() {
-    return new SQL2([this]);
-  }
-}
-function isDriverValueEncoder(value) {
-  return typeof value === "object" && value !== null && "mapToDriverValue" in value && typeof value.mapToDriverValue === "function";
-}
-var noopDecoder2 = {
-  mapFromDriverValue: (value) => value
-};
-var noopEncoder2 = {
-  mapToDriverValue: (value) => value
-};
-var noopMapper2 = {
-  ...noopDecoder2,
-  ...noopEncoder2
-};
-
-class Param2 {
-  constructor(value, encoder = noopEncoder2) {
-    this.value = value;
-    this.encoder = encoder;
-  }
-  static [entityKind2] = "Param";
-  brand;
-  getSQL() {
-    return new SQL2([this]);
-  }
-}
-function sql2(strings, ...params) {
-  const queryChunks = [];
-  if (params.length > 0 || strings.length > 0 && strings[0] !== "") {
-    queryChunks.push(new StringChunk2(strings[0]));
-  }
-  for (const [paramIndex, param2] of params.entries()) {
-    queryChunks.push(param2, new StringChunk2(strings[paramIndex + 1]));
-  }
-  return new SQL2(queryChunks);
-}
-((sql2) => {
-  function empty() {
-    return new SQL2([]);
-  }
-  sql2.empty = empty;
-  function fromList(list) {
-    return new SQL2(list);
-  }
-  sql2.fromList = fromList;
-  function raw(str) {
-    return new SQL2([new StringChunk2(str)]);
-  }
-  sql2.raw = raw;
-  function join(chunks, separator) {
-    const result = [];
-    for (const [i, chunk] of chunks.entries()) {
-      if (i > 0 && separator !== undefined) {
-        result.push(separator);
-      }
-      result.push(chunk);
-    }
-    return new SQL2(result);
-  }
-  sql2.join = join;
-  function identifier(value) {
-    return new Name2(value);
-  }
-  sql2.identifier = identifier;
-  function placeholder2(name2) {
-    return new Placeholder2(name2);
-  }
-  sql2.placeholder = placeholder2;
-  function param2(value, encoder) {
-    return new Param2(value, encoder);
-  }
-  sql2.param = param2;
-})(sql2 || (sql2 = {}));
-((SQL2) => {
-
-  class Aliased {
-    constructor(sql2, fieldAlias) {
-      this.sql = sql2;
-      this.fieldAlias = fieldAlias;
-    }
-    static [entityKind2] = "SQL.Aliased";
-    isSelectionField = false;
-    getSQL() {
-      return this.sql;
-    }
-    clone() {
-      return new Aliased(this.sql, this.fieldAlias);
-    }
-  }
-  SQL2.Aliased = Aliased;
-})(SQL2 || (SQL2 = {}));
-
-class Placeholder2 {
-  constructor(name2) {
-    this.name = name2;
-  }
-  static [entityKind2] = "Placeholder";
-  getSQL() {
-    return new SQL2([this]);
-  }
-}
-var IsDrizzleView2 = Symbol.for("drizzle:IsDrizzleView");
-
-class View2 {
-  static [entityKind2] = "View";
-  [ViewBaseConfig2];
-  [IsDrizzleView2] = true;
-  constructor({ name: name2, schema, selectedFields, query }) {
-    this[ViewBaseConfig2] = {
-      name: name2,
-      originalName: name2,
-      schema,
-      selectedFields,
-      query,
-      isExisting: !query,
-      isAlias: false
-    };
-  }
-  getSQL() {
-    return new SQL2([this]);
-  }
-}
-Column2.prototype.getSQL = function() {
-  return new SQL2([this]);
-};
-Table2.prototype.getSQL = function() {
-  return new SQL2([this]);
-};
-Subquery2.prototype.getSQL = function() {
-  return new SQL2([this]);
-};
-
 // ../node_modules/drizzle-orm/utils.js
 function getColumnNameAndConfig(a, b) {
   return {
@@ -6135,13 +4977,13 @@ var textDecoder = typeof TextDecoder === "undefined" ? null : new TextDecoder;
 
 // ../node_modules/drizzle-orm/sql/expressions/conditions.js
 function bindIfParam(value, column) {
-  if (isDriverValueEncoder(column) && !isSQLWrapper2(value) && !is2(value, Param2) && !is2(value, Placeholder2) && !is2(value, Column2) && !is2(value, Table2) && !is2(value, View2)) {
-    return new Param2(value, column);
+  if (isDriverValueEncoder(column) && !isSQLWrapper(value) && !is(value, Param) && !is(value, Placeholder) && !is(value, Column) && !is(value, Table) && !is(value, View)) {
+    return new Param(value, column);
   }
   return value;
 }
 var eq = (left, right) => {
-  return sql2`${left} = ${bindIfParam(right, left)}`;
+  return sql`${left} = ${bindIfParam(right, left)}`;
 };
 function and(...unfilteredConditions) {
   const conditions = unfilteredConditions.filter((c) => c !== undefined);
@@ -6149,35 +4991,35 @@ function and(...unfilteredConditions) {
     return;
   }
   if (conditions.length === 1) {
-    return new SQL2(conditions);
+    return new SQL(conditions);
   }
-  return new SQL2([
-    new StringChunk2("("),
-    sql2.join(conditions, new StringChunk2(" and ")),
-    new StringChunk2(")")
+  return new SQL([
+    new StringChunk("("),
+    sql.join(conditions, new StringChunk(" and ")),
+    new StringChunk(")")
   ]);
 }
 function inArray(column, values) {
   if (Array.isArray(values)) {
     if (values.length === 0) {
-      return sql2`false`;
+      return sql`false`;
     }
-    return sql2`${column} in ${values.map((v) => bindIfParam(v, column))}`;
+    return sql`${column} in ${values.map((v) => bindIfParam(v, column))}`;
   }
-  return sql2`${column} in ${bindIfParam(values, column)}`;
+  return sql`${column} in ${bindIfParam(values, column)}`;
 }
 
 // ../node_modules/drizzle-orm/sql/expressions/select.js
 function asc(column) {
-  return sql2`${column} asc`;
+  return sql`${column} asc`;
 }
 function desc(column) {
-  return sql2`${column} desc`;
+  return sql`${column} desc`;
 }
 
 // ../node_modules/drizzle-orm/sqlite-core/foreign-keys.js
 class ForeignKeyBuilder {
-  static [entityKind2] = "SQLiteForeignKeyBuilder";
+  static [entityKind] = "SQLiteForeignKeyBuilder";
   reference;
   _onUpdate;
   _onDelete;
@@ -6211,7 +5053,7 @@ class ForeignKey {
     this.onUpdate = builder._onUpdate;
     this.onDelete = builder._onDelete;
   }
-  static [entityKind2] = "SQLiteForeignKey";
+  static [entityKind] = "SQLiteForeignKey";
   reference;
   onUpdate;
   onDelete;
@@ -6220,9 +5062,9 @@ class ForeignKey {
     const columnNames = columns.map((column) => column.name);
     const foreignColumnNames = foreignColumns.map((column) => column.name);
     const chunks = [
-      this.table[TableName2],
+      this.table[TableName],
       ...columnNames,
-      foreignColumns[0].table[TableName2],
+      foreignColumns[0].table[TableName],
       ...foreignColumnNames
     ];
     return name ?? `${chunks.join("_")}_fk`;
@@ -6231,12 +5073,12 @@ class ForeignKey {
 
 // ../node_modules/drizzle-orm/sqlite-core/unique-constraint.js
 function uniqueKeyName(table, columns) {
-  return `${table[TableName2]}_${columns.join("_")}_unique`;
+  return `${table[TableName]}_${columns.join("_")}_unique`;
 }
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/common.js
 class SQLiteColumnBuilder extends ColumnBuilder {
-  static [entityKind2] = "SQLiteColumnBuilder";
+  static [entityKind] = "SQLiteColumnBuilder";
   foreignKeyConfigs = [];
   references(ref, actions = {}) {
     this.foreignKeyConfigs.push({ ref, actions });
@@ -6274,7 +5116,7 @@ class SQLiteColumnBuilder extends ColumnBuilder {
   }
 }
 
-class SQLiteColumn extends Column2 {
+class SQLiteColumn extends Column {
   constructor(table, config) {
     if (!config.uniqueName) {
       config.uniqueName = uniqueKeyName(table, [config.name]);
@@ -6282,12 +5124,12 @@ class SQLiteColumn extends Column2 {
     super(table, config);
     this.table = table;
   }
-  static [entityKind2] = "SQLiteColumn";
+  static [entityKind] = "SQLiteColumn";
 }
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/blob.js
 class SQLiteBigIntBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteBigIntBuilder";
+  static [entityKind] = "SQLiteBigIntBuilder";
   constructor(name) {
     super(name, "bigint", "SQLiteBigInt");
   }
@@ -6297,7 +5139,7 @@ class SQLiteBigIntBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteBigInt extends SQLiteColumn {
-  static [entityKind2] = "SQLiteBigInt";
+  static [entityKind] = "SQLiteBigInt";
   getSQLType() {
     return "blob";
   }
@@ -6314,7 +5156,7 @@ class SQLiteBigInt extends SQLiteColumn {
 }
 
 class SQLiteBlobJsonBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteBlobJsonBuilder";
+  static [entityKind] = "SQLiteBlobJsonBuilder";
   constructor(name) {
     super(name, "json", "SQLiteBlobJson");
   }
@@ -6324,7 +5166,7 @@ class SQLiteBlobJsonBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteBlobJson extends SQLiteColumn {
-  static [entityKind2] = "SQLiteBlobJson";
+  static [entityKind] = "SQLiteBlobJson";
   getSQLType() {
     return "blob";
   }
@@ -6341,7 +5183,7 @@ class SQLiteBlobJson extends SQLiteColumn {
 }
 
 class SQLiteBlobBufferBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteBlobBufferBuilder";
+  static [entityKind] = "SQLiteBlobBufferBuilder";
   constructor(name) {
     super(name, "buffer", "SQLiteBlobBuffer");
   }
@@ -6351,7 +5193,7 @@ class SQLiteBlobBufferBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteBlobBuffer extends SQLiteColumn {
-  static [entityKind2] = "SQLiteBlobBuffer";
+  static [entityKind] = "SQLiteBlobBuffer";
   mapFromDriverValue(value) {
     if (Buffer.isBuffer(value)) {
       return value;
@@ -6375,7 +5217,7 @@ function blob(a, b) {
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/custom.js
 class SQLiteCustomColumnBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteCustomColumnBuilder";
+  static [entityKind] = "SQLiteCustomColumnBuilder";
   constructor(name, fieldConfig, customTypeParams) {
     super(name, "custom", "SQLiteCustomColumn");
     this.config.fieldConfig = fieldConfig;
@@ -6387,7 +5229,7 @@ class SQLiteCustomColumnBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteCustomColumn extends SQLiteColumn {
-  static [entityKind2] = "SQLiteCustomColumn";
+  static [entityKind] = "SQLiteCustomColumn";
   sqlName;
   mapTo;
   mapFrom;
@@ -6416,7 +5258,7 @@ function customType(customTypeParams) {
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/integer.js
 class SQLiteBaseIntegerBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteBaseIntegerBuilder";
+  static [entityKind] = "SQLiteBaseIntegerBuilder";
   constructor(name, dataType, columnType) {
     super(name, dataType, columnType);
     this.config.autoIncrement = false;
@@ -6431,7 +5273,7 @@ class SQLiteBaseIntegerBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteBaseInteger extends SQLiteColumn {
-  static [entityKind2] = "SQLiteBaseInteger";
+  static [entityKind] = "SQLiteBaseInteger";
   autoIncrement = this.config.autoIncrement;
   getSQLType() {
     return "integer";
@@ -6439,7 +5281,7 @@ class SQLiteBaseInteger extends SQLiteColumn {
 }
 
 class SQLiteIntegerBuilder extends SQLiteBaseIntegerBuilder {
-  static [entityKind2] = "SQLiteIntegerBuilder";
+  static [entityKind] = "SQLiteIntegerBuilder";
   constructor(name) {
     super(name, "number", "SQLiteInteger");
   }
@@ -6449,17 +5291,17 @@ class SQLiteIntegerBuilder extends SQLiteBaseIntegerBuilder {
 }
 
 class SQLiteInteger extends SQLiteBaseInteger {
-  static [entityKind2] = "SQLiteInteger";
+  static [entityKind] = "SQLiteInteger";
 }
 
 class SQLiteTimestampBuilder extends SQLiteBaseIntegerBuilder {
-  static [entityKind2] = "SQLiteTimestampBuilder";
+  static [entityKind] = "SQLiteTimestampBuilder";
   constructor(name, mode) {
     super(name, "date", "SQLiteTimestamp");
     this.config.mode = mode;
   }
   defaultNow() {
-    return this.default(sql2`(cast((julianday('now') - 2440587.5)*86400000 as integer))`);
+    return this.default(sql`(cast((julianday('now') - 2440587.5)*86400000 as integer))`);
   }
   build(table) {
     return new SQLiteTimestamp(table, this.config);
@@ -6467,7 +5309,7 @@ class SQLiteTimestampBuilder extends SQLiteBaseIntegerBuilder {
 }
 
 class SQLiteTimestamp extends SQLiteBaseInteger {
-  static [entityKind2] = "SQLiteTimestamp";
+  static [entityKind] = "SQLiteTimestamp";
   mode = this.config.mode;
   mapFromDriverValue(value) {
     if (this.config.mode === "timestamp") {
@@ -6485,7 +5327,7 @@ class SQLiteTimestamp extends SQLiteBaseInteger {
 }
 
 class SQLiteBooleanBuilder extends SQLiteBaseIntegerBuilder {
-  static [entityKind2] = "SQLiteBooleanBuilder";
+  static [entityKind] = "SQLiteBooleanBuilder";
   constructor(name, mode) {
     super(name, "boolean", "SQLiteBoolean");
     this.config.mode = mode;
@@ -6496,7 +5338,7 @@ class SQLiteBooleanBuilder extends SQLiteBaseIntegerBuilder {
 }
 
 class SQLiteBoolean extends SQLiteBaseInteger {
-  static [entityKind2] = "SQLiteBoolean";
+  static [entityKind] = "SQLiteBoolean";
   mode = this.config.mode;
   mapFromDriverValue(value) {
     return Number(value) === 1;
@@ -6518,7 +5360,7 @@ function integer2(a, b) {
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/numeric.js
 class SQLiteNumericBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteNumericBuilder";
+  static [entityKind] = "SQLiteNumericBuilder";
   constructor(name) {
     super(name, "string", "SQLiteNumeric");
   }
@@ -6528,7 +5370,7 @@ class SQLiteNumericBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteNumeric extends SQLiteColumn {
-  static [entityKind2] = "SQLiteNumeric";
+  static [entityKind] = "SQLiteNumeric";
   mapFromDriverValue(value) {
     if (typeof value === "string")
       return value;
@@ -6540,7 +5382,7 @@ class SQLiteNumeric extends SQLiteColumn {
 }
 
 class SQLiteNumericNumberBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteNumericNumberBuilder";
+  static [entityKind] = "SQLiteNumericNumberBuilder";
   constructor(name) {
     super(name, "number", "SQLiteNumericNumber");
   }
@@ -6550,7 +5392,7 @@ class SQLiteNumericNumberBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteNumericNumber extends SQLiteColumn {
-  static [entityKind2] = "SQLiteNumericNumber";
+  static [entityKind] = "SQLiteNumericNumber";
   mapFromDriverValue(value) {
     if (typeof value === "number")
       return value;
@@ -6563,7 +5405,7 @@ class SQLiteNumericNumber extends SQLiteColumn {
 }
 
 class SQLiteNumericBigIntBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteNumericBigIntBuilder";
+  static [entityKind] = "SQLiteNumericBigIntBuilder";
   constructor(name) {
     super(name, "bigint", "SQLiteNumericBigInt");
   }
@@ -6573,7 +5415,7 @@ class SQLiteNumericBigIntBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteNumericBigInt extends SQLiteColumn {
-  static [entityKind2] = "SQLiteNumericBigInt";
+  static [entityKind] = "SQLiteNumericBigInt";
   mapFromDriverValue = BigInt;
   mapToDriverValue = String;
   getSQLType() {
@@ -6588,7 +5430,7 @@ function numeric(a, b) {
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/real.js
 class SQLiteRealBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteRealBuilder";
+  static [entityKind] = "SQLiteRealBuilder";
   constructor(name) {
     super(name, "number", "SQLiteReal");
   }
@@ -6598,7 +5440,7 @@ class SQLiteRealBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteReal extends SQLiteColumn {
-  static [entityKind2] = "SQLiteReal";
+  static [entityKind] = "SQLiteReal";
   getSQLType() {
     return "real";
   }
@@ -6609,7 +5451,7 @@ function real(name) {
 
 // ../node_modules/drizzle-orm/sqlite-core/columns/text.js
 class SQLiteTextBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteTextBuilder";
+  static [entityKind] = "SQLiteTextBuilder";
   constructor(name, config) {
     super(name, "string", "SQLiteText");
     this.config.enumValues = config.enum;
@@ -6621,7 +5463,7 @@ class SQLiteTextBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteText extends SQLiteColumn {
-  static [entityKind2] = "SQLiteText";
+  static [entityKind] = "SQLiteText";
   enumValues = this.config.enumValues;
   length = this.config.length;
   constructor(table, config) {
@@ -6633,7 +5475,7 @@ class SQLiteText extends SQLiteColumn {
 }
 
 class SQLiteTextJsonBuilder extends SQLiteColumnBuilder {
-  static [entityKind2] = "SQLiteTextJsonBuilder";
+  static [entityKind] = "SQLiteTextJsonBuilder";
   constructor(name) {
     super(name, "json", "SQLiteTextJson");
   }
@@ -6643,7 +5485,7 @@ class SQLiteTextJsonBuilder extends SQLiteColumnBuilder {
 }
 
 class SQLiteTextJson extends SQLiteColumn {
-  static [entityKind2] = "SQLiteTextJson";
+  static [entityKind] = "SQLiteTextJson";
   getSQLType() {
     return "text";
   }
@@ -6677,14 +5519,14 @@ function getSQLiteColumnBuilders() {
 // ../node_modules/drizzle-orm/sqlite-core/table.js
 var InlineForeignKeys = Symbol.for("drizzle:SQLiteInlineForeignKeys");
 
-class SQLiteTable extends Table2 {
-  static [entityKind2] = "SQLiteTable";
-  static Symbol = Object.assign({}, Table2.Symbol, {
+class SQLiteTable extends Table {
+  static [entityKind] = "SQLiteTable";
+  static Symbol = Object.assign({}, Table.Symbol, {
     InlineForeignKeys
   });
-  [Table2.Symbol.Columns];
+  [Table.Symbol.Columns];
   [InlineForeignKeys] = [];
-  [Table2.Symbol.ExtraConfigBuilder] = undefined;
+  [Table.Symbol.ExtraConfigBuilder] = undefined;
 }
 function sqliteTableBase(name, columns, extraConfig, schema, baseName = name) {
   const rawTable = new SQLiteTable(name, schema, baseName);
@@ -6697,8 +5539,8 @@ function sqliteTableBase(name, columns, extraConfig, schema, baseName = name) {
     return [name2, column];
   }));
   const table = Object.assign(rawTable, builtColumns);
-  table[Table2.Symbol.Columns] = builtColumns;
-  table[Table2.Symbol.ExtraConfigColumns] = builtColumns;
+  table[Table.Symbol.Columns] = builtColumns;
+  table[Table.Symbol.ExtraConfigColumns] = builtColumns;
   if (extraConfig) {
     table[SQLiteTable.Symbol.ExtraConfigBuilder] = extraConfig;
   }
@@ -6714,14 +5556,14 @@ class IndexBuilderOn {
     this.name = name;
     this.unique = unique;
   }
-  static [entityKind2] = "SQLiteIndexBuilderOn";
+  static [entityKind] = "SQLiteIndexBuilderOn";
   on(...columns) {
     return new IndexBuilder(this.name, columns, this.unique);
   }
 }
 
 class IndexBuilder {
-  static [entityKind2] = "SQLiteIndexBuilder";
+  static [entityKind] = "SQLiteIndexBuilder";
   config;
   constructor(name, columns, unique) {
     this.config = {
@@ -6741,7 +5583,7 @@ class IndexBuilder {
 }
 
 class Index {
-  static [entityKind2] = "SQLiteIndex";
+  static [entityKind] = "SQLiteIndex";
   config;
   constructor(config, table) {
     this.config = { ...config, table };
@@ -6872,8 +5714,13 @@ var orders = sqliteTable("orders", {
   paymentMethodName: text("payment_method_name").notNull().default(""),
   total: integer2("total").notNull(),
   status: text("status", {
-    enum: ["pending", "processing", "done", "cancelled"]
+    enum: ["pending", "processing", "ready", "done", "cancelled"]
   }).notNull().default("pending"),
+  stockCheck: text("stock_check", {
+    enum: ["unchecked", "available", "partial", "unavailable"]
+  }).notNull().default("unchecked"),
+  stockCheckedAt: integer2("stock_checked_at", { mode: "timestamp_ms" }),
+  statusUpdatedAt: integer2("status_updated_at", { mode: "timestamp_ms" }),
   note: text("note").notNull().default(""),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
 });
@@ -6887,7 +5734,8 @@ var orderItems = sqliteTable("order_items", {
   unitPrice: integer2("unit_price").notNull(),
   originalPrice: integer2("original_price").notNull().default(0),
   variantName: text("variant_name").notNull().default(""),
-  bundleId: integer2("bundle_id").references(() => bundles.id)
+  bundleId: integer2("bundle_id").references(() => bundles.id),
+  isUnavailable: integer2("is_unavailable", { mode: "boolean" }).notNull().default(false)
 });
 var settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
@@ -11116,17 +9964,33 @@ var orderShape = object({
   paymentProofUrl: string2().nullable(),
   total: number2(),
   status: string2(),
+  stockCheck: string2(),
+  stockCheckedAt: string2().nullable(),
+  statusUpdatedAt: string2().nullable(),
   note: string2(),
   createdAt: string2(),
   items: array(object({
+    id: number2(),
     itemName: string2(),
     brandName: string2(),
     qty: number2(),
     unitPrice: number2(),
     originalPrice: number2(),
-    variantName: string2()
+    variantName: string2(),
+    isUnavailable: boolean2()
   }))
 });
+var ORDER_STATUSES = [
+  "pending",
+  "processing",
+  "ready",
+  "done",
+  "cancelled"
+];
+function phoneKey(raw) {
+  const n = normalizePhone(raw);
+  return n.startsWith("8") ? `62${n}` : n;
+}
 var okResponse = object({ ok: literal(true) });
 var appearanceShape = object({
   storeName: string2(),
@@ -11880,15 +10744,20 @@ var Actions = {
         paymentProofUrl: o.paymentProofBlobKey ? await ctx.blobs.getUrl(o.paymentProofBlobKey) : null,
         total: o.total,
         status: o.status,
+        stockCheck: o.stockCheck,
+        stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+        statusUpdatedAt: o.statusUpdatedAt ? o.statusUpdatedAt.toISOString() : null,
         note: o.note,
         createdAt: o.createdAt.toISOString(),
         items: allLines.filter((l) => l.orderId === o.id).map((l) => ({
+          id: l.id,
           itemName: l.itemName,
           brandName: l.brandName,
           qty: l.qty,
           unitPrice: l.unitPrice,
           originalPrice: l.originalPrice,
-          variantName: l.variantName
+          variantName: l.variantName,
+          isUnavailable: l.isUnavailable
         }))
       })));
       return { orders: orders2 };
@@ -12104,7 +10973,7 @@ var Actions = {
           qty: v.qty,
           revenue: v.revenue
         })).sort((a, b) => b.revenue - a.revenue),
-        byStatus: ["pending", "processing", "done", "cancelled"].map((status) => ({
+        byStatus: ORDER_STATUSES.map((status) => ({
           status,
           count: allOrderRows.filter((o) => o.status === status).length
         })),
@@ -12136,15 +11005,20 @@ var Actions = {
         paymentProofUrl: o.paymentProofBlobKey ? await ctx.blobs.getUrl(o.paymentProofBlobKey) : null,
         total: o.total,
         status: o.status,
+        stockCheck: o.stockCheck,
+        stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+        statusUpdatedAt: o.statusUpdatedAt ? o.statusUpdatedAt.toISOString() : null,
         note: o.note,
         createdAt: o.createdAt.toISOString(),
         items: allLines.filter((l) => l.orderId === o.id).map((l) => ({
+          id: l.id,
           itemName: l.itemName,
           brandName: l.brandName,
           qty: l.qty,
           unitPrice: l.unitPrice,
           originalPrice: l.originalPrice,
-          variantName: l.variantName
+          variantName: l.variantName,
+          isUnavailable: l.isUnavailable
         }))
       })));
       return {
@@ -12764,18 +11638,144 @@ var Actions = {
     }
   }),
   adminUpdateOrderStatus: defineAction({
-    description: "Updates an order's status (pending/processing/done/cancelled) (admin).",
+    description: "Updates an order's status (pending/processing/ready/done/cancelled) (admin).",
     request: object({
       token: string2().min(1).max(200),
       orderId: number2().int().positive(),
-      status: _enum(["pending", "processing", "done", "cancelled"])
+      status: _enum(ORDER_STATUSES)
     }),
     response: okResponse,
     async handler(ctx, args) {
       const db = await requireAdmin(ctx, args.token);
-      await db.update(orders).set({ status: args.status }).where(eq(orders.id, args.orderId));
+      await db.update(orders).set({ status: args.status, statusUpdatedAt: new Date }).where(eq(orders.id, args.orderId));
       ctx.invalidateQueries();
       return { ok: true };
+    }
+  }),
+  adminCheckOrderStock: defineAction({
+    description: "Records the admin's availability check for an order (admin checked the brand's own app): marks which order lines are sold out, sets the order's stock-check result, and optionally mirrors it to the catalog for that outlet (sold-out lines get stock 0 there; lines found available clear a stock-0 mark).",
+    request: object({
+      token: string2().min(1).max(200),
+      orderId: number2().int().positive(),
+      unavailableLineIds: array(number2().int().positive()).max(200),
+      updateCatalog: boolean2()
+    }),
+    response: object({
+      ok: literal(true),
+      stockCheck: _enum(["available", "partial", "unavailable"]),
+      catalogUpdated: number2()
+    }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      const [order] = await db.select().from(orders).where(eq(orders.id, args.orderId));
+      if (!order)
+        throw new Error("Pesanan tidak ditemukan.");
+      const lines = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+      if (lines.length === 0)
+        throw new Error("Pesanan ini tidak punya item.");
+      const soldOut = new Set(args.unavailableLineIds.filter((id) => lines.some((l) => l.id === id)));
+      for (const l of lines) {
+        await db.update(orderItems).set({ isUnavailable: soldOut.has(l.id) }).where(eq(orderItems.id, l.id));
+      }
+      const stockCheck = soldOut.size === 0 ? "available" : soldOut.size === lines.length ? "unavailable" : "partial";
+      await db.update(orders).set({ stockCheck, stockCheckedAt: new Date }).where(eq(orders.id, order.id));
+      let catalogUpdated = 0;
+      if (args.updateCatalog && order.outletId !== null) {
+        const outletId = order.outletId;
+        const byItem = new Map;
+        for (const l of lines) {
+          if (l.itemId === null)
+            continue;
+          const out = soldOut.has(l.id);
+          byItem.set(l.itemId, (byItem.get(l.itemId) ?? false) || out);
+        }
+        for (const [itemId, isSoldOut] of byItem) {
+          const [existing] = await db.select().from(itemOutletPrices).where(and(eq(itemOutletPrices.itemId, itemId), eq(itemOutletPrices.outletId, outletId)));
+          if (isSoldOut) {
+            if (existing) {
+              if (existing.stock !== 0) {
+                await db.update(itemOutletPrices).set({ stock: 0 }).where(eq(itemOutletPrices.id, existing.id));
+                catalogUpdated += 1;
+              }
+            } else {
+              await db.insert(itemOutletPrices).values({ itemId, outletId, stock: 0, isAvailable: true });
+              catalogUpdated += 1;
+            }
+          } else if (existing && existing.stock === 0) {
+            await db.update(itemOutletPrices).set({ stock: null }).where(eq(itemOutletPrices.id, existing.id));
+            catalogUpdated += 1;
+          }
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true, stockCheck, catalogUpdated };
+    }
+  }),
+  trackOrder: defineAction({
+    description: "Public order tracking: returns one order's status, stock-check result and lines when the order code and the WhatsApp number used at checkout both match. No login needed.",
+    request: object({
+      code: string2().trim().min(4).max(20),
+      phone: string2().trim().min(9).max(20)
+    }),
+    response: object({
+      order: object({
+        code: string2(),
+        customerName: string2(),
+        outletName: string2(),
+        pickupTime: string2(),
+        paymentMethodName: string2(),
+        hasPaymentProof: boolean2(),
+        total: number2(),
+        status: string2(),
+        stockCheck: string2(),
+        stockCheckedAt: string2().nullable(),
+        statusUpdatedAt: string2().nullable(),
+        createdAt: string2(),
+        items: array(object({
+          itemName: string2(),
+          brandName: string2(),
+          variantName: string2(),
+          qty: number2(),
+          unitPrice: number2(),
+          isUnavailable: boolean2()
+        }))
+      })
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db();
+      const code = args.code.trim().toUpperCase();
+      const [o] = await db.select().from(orders).where(eq(orders.code, code));
+      const notFound = "Pesanan tidak ditemukan. Periksa kode pesanan dan nomor WhatsApp yang dipakai saat checkout.";
+      if (!o)
+        throw new Error(notFound);
+      if (phoneKey(o.customerPhone) !== phoneKey(args.phone)) {
+        throw new Error(notFound);
+      }
+      const lines = await db.select().from(orderItems).where(eq(orderItems.orderId, o.id));
+      return {
+        order: {
+          code: o.code,
+          customerName: o.customerName,
+          outletName: o.outletName,
+          pickupTime: o.pickupTime,
+          paymentMethodName: o.paymentMethodName,
+          hasPaymentProof: o.paymentProofBlobKey !== null,
+          total: o.total,
+          status: o.status,
+          stockCheck: o.stockCheck,
+          stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+          statusUpdatedAt: o.statusUpdatedAt ? o.statusUpdatedAt.toISOString() : null,
+          createdAt: o.createdAt.toISOString(),
+          items: lines.map((l) => ({
+            itemName: l.itemName,
+            brandName: l.brandName,
+            variantName: l.variantName,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            isUnavailable: l.isUnavailable
+          }))
+        }
+      };
     }
   }),
   adminSaveSettings: defineAction({

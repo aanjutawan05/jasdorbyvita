@@ -643,6 +643,7 @@ function useAdminRefresh() {
 const STATUS_COLORS: Record<string, string> = {
   pending: "#f59e0b",
   processing: "#1e3a5f",
+  ready: "#0ea5e9",
   done: "#16a34a",
   cancelled: "#e11d48",
 };
@@ -1527,7 +1528,7 @@ function OrdersSection({ token, orders }: { token: string; orders: Order[] }) {
       await api.adminUpdateOrderStatus({
         token,
         orderId: args.orderId,
-        status: args.status as "pending" | "processing" | "done" | "cancelled",
+        status: args.status as "pending" | "processing" | "ready" | "done" | "cancelled",
       }),
     onSuccess: refresh,
     onError: (e) => setError(e instanceof Error ? e.message : "Gagal mengubah status."),
@@ -1602,6 +1603,7 @@ function OrdersSection({ token, orders }: { token: string; orders: Order[] }) {
               Bukti bayar belum diunggah pelanggan.
             </p>
           )}
+          <StockCheckPanel token={token} order={o} />
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
             <span className="price-num font-bold">{rp(o.total)}</span>
             <label className="flex items-center gap-2 text-sm">
@@ -1619,6 +1621,7 @@ function OrdersSection({ token, orders }: { token: string; orders: Order[] }) {
               >
                 <option value="pending">Menunggu Pembayaran</option>
                 <option value="processing">Sedang Diproses</option>
+                <option value="ready">Siap Diambil</option>
                 <option value="done">Selesai</option>
                 <option value="cancelled">Dibatalkan</option>
               </select>
@@ -1635,6 +1638,218 @@ function OrdersSection({ token, orders }: { token: string; orders: Order[] }) {
         </article>
       ))}
     </div>
+  );
+}
+
+// Cek stok: admin membuka aplikasi brand, lalu menandai tiap baris pesanan
+// "Ada" atau "Habis" dengan satu ketukan. Hasilnya tersimpan di pesanan,
+// tampil di halaman lacak pelanggan, bisa sekaligus menandai menu habis di
+// katalog outlet itu, dan menyiapkan pesan WhatsApp untuk pelanggan.
+const STOCK_CHECK_LABEL: Record<string, string> = {
+  unchecked: "Stok belum dicek",
+  available: "Stok: semua ada",
+  partial: "Stok: sebagian habis",
+  unavailable: "Stok: semua habis",
+};
+
+function trackingUrl(code: string): string {
+  const base = typeof window === "undefined" ? "" : `${window.location.origin}${window.location.pathname}`;
+  return `${base}#lacak/${encodeURIComponent(code)}`;
+}
+
+function waNumber(phone: string): string {
+  return phone.replace(/[^0-9]/g, "").replace(/^0/, "62");
+}
+
+function stockMessage(o: Order, soldOutNames: string[], result: string): string {
+  const outlet = o.outletName ? ` di outlet ${o.outletName}` : "";
+  const link = `Lacak pesanan: ${trackingUrl(o.code)}`;
+  if (result === "available") {
+    return `Halo ${o.customerName}, pesanan ${o.code} sudah kami cek${outlet}: semua menu tersedia. Pesananmu segera kami proses.\n\n${link}`;
+  }
+  const list = soldOutNames.map((n) => `- ${n}`).join("\n");
+  if (result === "unavailable") {
+    return `Halo ${o.customerName}, maaf, pesanan ${o.code} sudah kami cek${outlet} dan semua menunya sedang habis:\n${list}\n\nMau ganti menu lain atau outlet lain, atau dananya kami kembalikan?\n\n${link}`;
+  }
+  return `Halo ${o.customerName}, pesanan ${o.code} sudah kami cek${outlet}. Menu berikut sedang habis:\n${list}\n\nMau diganti menu lain, atau dana untuk menu itu kami kembalikan? Menu lainnya tetap kami proses.\n\n${link}`;
+}
+
+function lineLabel(l: Order["items"][number]): string {
+  return `${l.itemName}${l.variantName ? ` (${l.variantName})` : ""} x${l.qty}`;
+}
+
+function StockCheckPanel({ token, order }: { token: string; order: Order }) {
+  const refresh = useAdminRefresh();
+  const [open, setOpen] = useState(false);
+  const [soldOut, setSoldOut] = useState<Set<number>>(
+    () => new Set(order.items.filter((l) => l.isUnavailable).map((l) => l.id)),
+  );
+  const [updateCatalog, setUpdateCatalog] = useState(true);
+  const [error, setError] = useState("");
+  const [savedNote, setSavedNote] = useState("");
+
+  const save = useMutation({
+    mutationFn: async (ids: number[]) =>
+      await api.adminCheckOrderStock({
+        token,
+        orderId: order.id,
+        unavailableLineIds: ids,
+        updateCatalog,
+      }),
+    onSuccess: (r) => {
+      setError("");
+      setSavedNote(
+        r.catalogUpdated > 0
+          ? `Tersimpan. ${r.catalogUpdated} menu diperbarui di katalog outlet ini.`
+          : "Tersimpan.",
+      );
+      setOpen(false);
+      refresh();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Gagal menyimpan cek stok."),
+  });
+
+  function toggle(id: number, out: boolean) {
+    setSoldOut((prev) => {
+      const next = new Set(prev);
+      if (out) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  const checked = order.stockCheck !== "unchecked";
+  const soldOutNames = order.items.filter((l) => l.isUnavailable).map(lineLabel);
+  const badgeCls =
+    order.stockCheck === "available"
+      ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+      : order.stockCheck === "unchecked"
+        ? "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100"
+        : "bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-100";
+
+  return (
+    <section aria-label={`Cek stok pesanan ${order.code}`} className="mt-3 rounded-xl border border-[var(--border)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeCls}`}>
+          {STOCK_CHECK_LABEL[order.stockCheck] ?? order.stockCheck}
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {!open && (
+            <button
+              type="button"
+              onClick={() => {
+                setSoldOut(new Set(order.items.filter((l) => l.isUnavailable).map((l) => l.id)));
+                setSavedNote("");
+                setOpen(true);
+              }}
+              className="rounded-full border border-[var(--border)] px-3 py-1.5 text-sm font-semibold"
+            >
+              {checked ? "Ubah cek stok" : "Cek stok"}
+            </button>
+          )}
+          {!open && !checked && (
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => save.mutate([])}
+              className="rounded-full bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-60"
+            >
+              {save.isPending ? "Menyimpan…" : "Semua ada"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {open && (
+        <div className="mt-3">
+          <p className="text-xs text-[var(--dim)]">
+            Cek di aplikasi brand{order.outletName ? ` untuk outlet ${order.outletName}` : ""}, lalu tandai tiap menu.
+          </p>
+          <ul className="mt-2 space-y-2">
+            {order.items.map((l) => {
+              const out = soldOut.has(l.id);
+              return (
+                <li key={l.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm">{lineLabel(l)}</span>
+                  <div className="flex overflow-hidden rounded-full border border-[var(--border)]" role="group" aria-label={`Ketersediaan ${l.itemName}`}>
+                    <button
+                      type="button"
+                      aria-pressed={!out}
+                      onClick={() => toggle(l.id, false)}
+                      className={`px-3 py-1 text-sm font-semibold ${!out ? "bg-emerald-600 text-white" : ""}`}
+                    >
+                      Ada
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={out}
+                      onClick={() => toggle(l.id, true)}
+                      className={`px-3 py-1 text-sm font-semibold ${out ? "bg-rose-600 text-white" : ""}`}
+                    >
+                      Habis
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <label className="mt-3 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={updateCatalog}
+              onChange={(e) => setUpdateCatalog(e.target.checked)}
+              className="mt-0.5 h-4 w-4"
+            />
+            <span>
+              Perbarui katalog outlet ini juga (menu yang habis tampil &quot;Sedang habis&quot; untuk pelanggan lain; menu yang ada dibuka lagi)
+            </span>
+          </label>
+          {error && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{error}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={save.isPending}
+              onClick={() => save.mutate([...soldOut])}
+              className="btn-teal rounded-full px-4 py-1.5 text-sm font-bold disabled:opacity-60"
+            >
+              {save.isPending ? "Menyimpan…" : "Simpan cek stok"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setError("");
+              }}
+              className="rounded-full border border-[var(--border)] px-4 py-1.5 text-sm font-semibold"
+            >
+              Batal
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!open && checked && (
+        <div className="mt-2">
+          {soldOutNames.length > 0 && (
+            <p className="text-sm">
+              <span className="font-semibold">Habis:</span> {soldOutNames.join(", ")}
+            </p>
+          )}
+          <a
+            href={`https://wa.me/${waNumber(order.customerPhone)}?text=${encodeURIComponent(stockMessage(order, soldOutNames, order.stockCheck))}`}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 inline-block rounded-full bg-emerald-600 px-4 py-1.5 text-sm font-semibold text-white"
+          >
+            Kabari pelanggan via WA
+          </a>
+        </div>
+      )}
+      {savedNote && !open && (
+        <p role="status" className="mt-2 text-xs font-medium text-emerald-700 dark:text-emerald-400">{savedNote}</p>
+      )}
+      {error && !open && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{error}</p>}
+    </section>
   );
 }
 

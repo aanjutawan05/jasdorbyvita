@@ -1,0 +1,25 @@
+feature,area,priority,original,clone,notes
+Pilih outlet dengan jam buka/tutup,outlet,must,yes,partial,Jam dari direktori; status dihitung dari jam bukan live
+Outlet terdekat dari lokasi HP,outlet,should,yes,no,Pakai geolocation browser + koordinat outlet
+Tandai outlet tidak melayani delivery,outlet,could,yes,no,
+Kategori menu bertab,menu,must,yes,yes,
+Harga beda per outlet & kota,menu,must,yes,yes,Penyesuaian per outlet dan per kota di admin
+Menu habis per outlet,menu,must,yes,yes,Admin tandai Habis saat cek pesanan -> stok 0 di outlet itu; Ada membuka lagi
+Tombol cepat Ada/Habis untuk admin saat pesanan masuk,menu,must,no,yes,Panel Cek stok di kartu pesanan admin + pesan WA siap kirim
+Varian ukuran dan suhu,kustomisasi,must,yes,yes,
+Pilihan gula / es / topping terstruktur,kustomisasi,should,yes,no,Sekarang hanya catatan bebas
+Catatan pesanan,kustomisasi,must,yes,yes,
+Atur waktu pickup,checkout,must,yes,yes,
+Paket bundling / combo,checkout,should,yes,yes,
+Kode voucher milik toko sendiri,checkout,could,yes,no,
+Delivery dengan ongkir per jarak,checkout,could,yes,no,
+Pembayaran otomatis (payment gateway / QRIS dinamis),pembayaran,should,yes,no,Sekarang upload bukti bayar
+Status pesanan real time untuk pelanggan,pesanan,must,yes,yes,"Lacak tanpa login (kode + no. WA), langkah Diterima-Cek stok-Diproses-Siap-Selesai, refresh tiap 30 dtk"
+Notifikasi status via WhatsApp,pesanan,should,yes,partial,Pesan WA hasil cek stok disiapkan otomatis; admin tetap menekan kirim
+Nomor order / kode ambil,pesanan,should,yes,yes,Kode KO-XXXXXX sudah ada; kini dipakai untuk lacak
+Riwayat pesanan,akun,should,yes,yes,
+Program poin / level sendiri,loyalty,could,yes,no,Program milik toko sendiri bukan Kenangan VIP
+Stok live dari aplikasi Kopi Kenangan,data,skip,yes,no,Data milik brand; API privat; S&K melarang scraping
+Sinkron otomatis menu/outlet dari website resmi,data,skip,yes,no,S&K Situs Web melarang scraper dan pemakaian komersial konten
+Kenangan VIP / Kenangan Points / voucher resmi,loyalty,skip,yes,no,Sistem milik brand
+QR pickup resmi,pesanan,skip,yes,no,Sistem milik brand

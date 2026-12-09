@@ -115,6 +115,8 @@ type PlacedOrder = {
 const CUSTOMER_TOKEN_KEY = "katalog-orderan:customer-token";
 const CART_KEY = "katalog-orderan:cart";
 const WELCOME_KEY = "katalog-orderan:welcome-seen";
+// Pesanan terakhir di perangkat ini, untuk mengisi otomatis form lacak.
+const LAST_ORDER_KEY = "jasdor:last-order";
 const OUTLET_KEY = "katalog-orderan:outlet-by-brand";
 // Versi seed katalog: berubah setiap kali menu/outlet seed diperluas,
 // supaya katalog lama ikut ter-backfill sekali saat aplikasi dibuka.
@@ -314,6 +316,7 @@ export function pickupOptions(openTime: string, closeTime: string): string[] {
 export const STATUS_LABEL: Record<string, string> = {
   pending: "Menunggu Pembayaran",
   processing: "Sedang Diproses",
+  ready: "Siap Diambil",
   done: "Selesai",
   cancelled: "Dibatalkan",
 };
@@ -345,9 +348,8 @@ export function App() {
   // di navigasi pelanggan. Aksesnya hanya lewat alamat langsung
   // berakhiran #admin (mis. jasdorbyvita.store/#admin) yang diketahui
   // pemilik, dan tetap wajib login kata sandi admin.
-  const [view, setView] = useState<View>(() =>
-    window.location.hash.startsWith("#admin") ? "admin" : "katalog",
-  );
+  const [view, setView] = useState<View>(() => viewFromHash());
+  const [trackCode, setTrackCode] = useState<string>(() => trackCodeFromHash());
   const [brandId, setBrandId] = useState<number | null>(null);
   const [category, setCategory] = useState<string>("Semua");
   const [search, setSearch] = useState("");
@@ -634,9 +636,8 @@ export function App() {
   // terpisah; tombol Back browser / ganti hash mengikuti alamat itu.
   useEffect(() => {
     const onHashChange = () => {
-      setView(
-        window.location.hash.startsWith("#admin") ? "admin" : "katalog",
-      );
+      setView(viewFromHash());
+      setTrackCode(trackCodeFromHash());
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
@@ -730,6 +731,7 @@ export function App() {
           <MyOrdersView
             token={customerToken}
             customer={customer}
+            trackCode={trackCode}
             onLoginClick={() => setView("akun")}
           />
         ) : view === "checkout" ? (
@@ -750,11 +752,25 @@ export function App() {
             onPlaced={(order) => {
               setPlaced(order);
               setCart({});
+              try {
+                localStorage.setItem(
+                  LAST_ORDER_KEY,
+                  JSON.stringify({ code: order.code, phone: order.phone }),
+                );
+              } catch {
+                /* penyimpanan penuh/diblokir: lacak tetap bisa manual */
+              }
             }}
             placed={placed}
             onDone={() => {
               setPlaced(null);
               setView("katalog");
+            }}
+            onTrack={(code) => {
+              setPlaced(null);
+              setTrackCode(code);
+              setView("pesanan");
+              window.scrollTo({ top: 0 });
             }}
           />
         ) : (
@@ -1818,6 +1834,7 @@ function CheckoutView({
   onBack,
   onPlaced,
   placed,
+  onTrack,
   onDone,
 }: {
   lines: CartLine[];
@@ -1831,6 +1848,7 @@ function CheckoutView({
   onBack: () => void;
   onPlaced: (o: PlacedOrder) => void;
   placed: PlacedOrder | null;
+  onTrack: (code: string) => void;
   onDone: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -2016,13 +2034,26 @@ function CheckoutView({
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onDone}
-            className="mt-5 rounded-full px-5 py-2.5 text-sm font-semibold ring-1 ring-[var(--border)]"
-          >
-            Kembali ke Katalog
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => onTrack(placed.code)}
+              className="btn-teal rounded-full px-5 py-2.5 text-sm font-semibold"
+            >
+              Lacak Pesanan
+            </button>
+            <button
+              type="button"
+              onClick={onDone}
+              className="rounded-full px-5 py-2.5 text-sm font-semibold ring-1 ring-[var(--border)]"
+            >
+              Kembali ke Katalog
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-[var(--dim)]">
+            Simpan kode {placed.code}: dengan kode ini dan nomor WhatsApp-mu,
+            status pesanan bisa dicek kapan saja dari menu Pesanan Saya.
+          </p>
         </div>
       </section>
     );
@@ -2427,10 +2458,12 @@ function AuthView({ onLoggedIn }: { onLoggedIn: (token: string) => void }) {
 function MyOrdersView({
   token,
   customer,
+  trackCode,
   onLoginClick,
 }: {
   token: string | null;
   customer: Customer | null;
+  trackCode: string;
   onLoginClick: () => void;
 }) {
   const orders = useQuery({
@@ -2440,24 +2473,28 @@ function MyOrdersView({
   });
   if (!customer) {
     return (
-      <section className="pt-10 text-center" aria-label="Pesanan saya">
-        <p className="text-[var(--dim)]">
-          Masuk dulu untuk melihat riwayat pesananmu. Pesanan tamu tetap
-          tercatat dan bisa dilacak lewat WhatsApp admin.
-        </p>
-        <button
-          type="button"
-          onClick={onLoginClick}
-          className="btn-teal mt-3 rounded-full px-5 py-2.5 text-sm font-semibold"
-        >
-          Masuk
-        </button>
+      <section className="pt-4" aria-label="Pesanan saya">
+        <h2 className="font-display text-2xl font-extrabold">Pesanan Saya</h2>
+        <OrderTracker initialCode={trackCode} />
+        <div className="mt-6 text-center">
+          <p className="text-sm text-[var(--dim)]">
+            Punya akun? Masuk untuk melihat semua riwayat pesananmu.
+          </p>
+          <button
+            type="button"
+            onClick={onLoginClick}
+            className="mt-3 rounded-full px-5 py-2.5 text-sm font-semibold ring-1 ring-[var(--border)]"
+          >
+            Masuk
+          </button>
+        </div>
       </section>
     );
   }
   return (
     <section className="pt-4" aria-label="Pesanan saya">
       <h2 className="font-display text-2xl font-extrabold">Pesanan Saya</h2>
+      {trackCode && <OrderTracker initialCode={trackCode} />}
       {orders.isPending && (
         <p className="mt-4 text-sm text-[var(--dim)]">Memuat pesanan…</p>
       )}
@@ -2509,15 +2546,18 @@ export function OrderCard({
         {order.outletName ? ` · Outlet ${order.outletName}` : ""}
         {order.pickupTime ? ` · Ambil: ${order.pickupTime}` : ""}
       </p>
+      <OrderSteps status={order.status} stockCheck={order.stockCheck} />
+      <StockCheckNote stockCheck={order.stockCheck} />
       <ul className="mt-2 space-y-1 text-sm">
         {order.items.map((l, idx) => (
           <li key={idx} className="flex justify-between gap-3">
-            <span>
+            <span className={l.isUnavailable ? "line-through decoration-rose-500" : ""}>
               {l.itemName}{" "}
               <span className="text-[var(--dim)]">
                 ({l.brandName}
                 {l.variantName ? ` · ${l.variantName}` : ""}) x{l.qty}
               </span>
+              {l.isUnavailable && <SoldOutTag />}
             </span>
             <span className="price-num">{rp(l.unitPrice * l.qty)}</span>
           </li>
@@ -2546,5 +2586,242 @@ export function OrderCard({
         ) : null}
       </div>
     </article>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lacak pesanan (tanpa login): kode pesanan + nomor WhatsApp saat checkout
+// ---------------------------------------------------------------------------
+
+function viewFromHash(): View {
+  const h = window.location.hash;
+  if (h.startsWith("#admin")) return "admin";
+  if (h.startsWith("#lacak")) return "pesanan";
+  return "katalog";
+}
+
+function trackCodeFromHash(): string {
+  const m = /^#lacak\/([^/?#]+)/.exec(window.location.hash);
+  if (!m || !m[1]) return "";
+  try {
+    return decodeURIComponent(m[1]).toUpperCase();
+  } catch {
+    return "";
+  }
+}
+
+function loadLastOrder(): { code: string; phone: string } | null {
+  try {
+    const raw = localStorage.getItem(LAST_ORDER_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { code?: unknown; phone?: unknown };
+    if (typeof v.code === "string" && typeof v.phone === "string") {
+      return { code: v.code, phone: v.phone };
+    }
+  } catch {
+    /* abaikan data rusak */
+  }
+  return null;
+}
+
+const STEP_LABELS = ["Diterima", "Cek stok", "Diproses", "Siap diambil", "Selesai"] as const;
+
+function stepIndex(status: string, stockCheck: string): number {
+  switch (status) {
+    case "done":
+      return 4;
+    case "ready":
+      return 3;
+    case "processing":
+      return 2;
+    default:
+      return stockCheck === "unchecked" ? 0 : 1;
+  }
+}
+
+export function OrderSteps({ status, stockCheck }: { status: string; stockCheck: string }) {
+  if (status === "cancelled") {
+    return (
+      <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-900 dark:bg-rose-950 dark:text-rose-100">
+        Pesanan ini dibatalkan.
+      </p>
+    );
+  }
+  const current = stepIndex(status, stockCheck);
+  return (
+    <ol className="mt-3 grid grid-cols-5 gap-1" aria-label="Status pesanan">
+      {STEP_LABELS.map((label, i) => {
+        const done = i <= current;
+        return (
+          <li key={label} className="flex flex-col items-center gap-1 text-center" aria-current={i === current ? "step" : undefined}>
+            <span
+              aria-hidden
+              className={`h-1.5 w-full rounded-full ${done ? "bg-emerald-500" : "bg-[var(--border)]"}`}
+            />
+            <span className={`text-[11px] leading-tight ${i === current ? "font-bold" : done ? "font-medium" : "text-[var(--dim)]"}`}>
+              {label}
+              <span className="sr-only">{done ? " (sudah)" : " (belum)"}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StockCheckNote({ stockCheck }: { stockCheck: string }) {
+  const text: Record<string, string> = {
+    unchecked: "Admin sedang mengecek ketersediaan menu di outlet.",
+    available: "Semua menu tersedia di outlet.",
+    partial: "Sebagian menu habis di outlet. Admin akan menghubungimu lewat WhatsApp untuk ganti menu atau pengembalian dana.",
+    unavailable: "Semua menu sedang habis di outlet. Admin akan menghubungimu lewat WhatsApp.",
+  };
+  const tone =
+    stockCheck === "available"
+      ? "text-emerald-700 dark:text-emerald-400"
+      : stockCheck === "unchecked"
+        ? "text-[var(--dim)]"
+        : "text-rose-700 dark:text-rose-300";
+  return <p className={`mt-2 text-sm font-medium ${tone}`}>{text[stockCheck] ?? ""}</p>;
+}
+
+function SoldOutTag() {
+  return (
+    <span className="ml-1.5 inline-block rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-900 no-underline dark:bg-rose-950 dark:text-rose-100">
+      Habis
+    </span>
+  );
+}
+
+function OrderTracker({ initialCode }: { initialCode: string }) {
+  const last = useMemo(loadLastOrder, []);
+  const [code, setCode] = useState(initialCode || last?.code || "");
+  const [phone, setPhone] = useState(
+    last && (!initialCode || last.code === initialCode) ? last.phone : "",
+  );
+  const [query, setQuery] = useState<{ code: string; phone: string } | null>(() =>
+    initialCode && last && last.code === initialCode ? { code: last.code, phone: last.phone } : null,
+  );
+
+  useEffect(() => {
+    if (initialCode) setCode(initialCode);
+  }, [initialCode]);
+
+  const result = useQuery({
+    queryKey: ["track-order", query?.code, query?.phone],
+    queryFn: () => api.trackOrder({ code: query!.code, phone: query!.phone }),
+    enabled: query !== null,
+    retry: false,
+    refetchInterval: (q) => {
+      const st = q.state.data?.order.status;
+      return st === "done" || st === "cancelled" ? false : 30_000;
+    },
+  });
+
+  const o = result.data?.order;
+  return (
+    <div className="mt-4 rounded-[var(--radius)] bg-[var(--surface)] p-4 shadow-sm ring-1 ring-[var(--border)]">
+      <h3 className="font-display text-lg font-bold">Lacak pesanan</h3>
+      <form
+        className="mt-2 grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setQuery({ code: code.trim().toUpperCase(), phone: phone.trim() });
+        }}
+      >
+        <div>
+          <label htmlFor="track-code" className="text-sm font-semibold">
+            Kode pesanan
+          </label>
+          <input
+            id="track-code"
+            name="code"
+            required
+            minLength={4}
+            maxLength={20}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="cth. KO-AB12CD"
+            autoCapitalize="characters"
+            className="mt-1 w-full rounded-xl bg-[var(--bg)] px-3.5 py-2.5 uppercase ring-1 ring-[var(--border)]"
+          />
+        </div>
+        <div>
+          <label htmlFor="track-phone" className="text-sm font-semibold">
+            Nomor WhatsApp
+          </label>
+          <input
+            id="track-phone"
+            name="phone"
+            required
+            minLength={9}
+            maxLength={20}
+            inputMode="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="nomor saat checkout"
+            className="mt-1 w-full rounded-xl bg-[var(--bg)] px-3.5 py-2.5 ring-1 ring-[var(--border)]"
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={result.isFetching}
+          className="btn-teal rounded-full px-5 py-2.5 text-sm font-semibold disabled:opacity-60"
+        >
+          {result.isFetching && !o ? "Mencari…" : "Lacak"}
+        </button>
+      </form>
+
+      {result.isError && (
+        <p role="alert" className="mt-3 text-sm font-medium text-red-600">
+          {result.error instanceof Error ? result.error.message : "Pesanan tidak ditemukan."}
+        </p>
+      )}
+
+      {o && (
+        <div className="mt-4 border-t border-[var(--border)] pt-3" aria-live="polite">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="font-bold">
+              {o.code} · {o.customerName}
+            </p>
+            <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold">
+              {STATUS_LABEL[o.status] ?? o.status}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-[var(--dim)]">
+            {o.outletName ? `Outlet ${o.outletName}` : "Outlet belum dipilih"}
+            {o.pickupTime ? ` · Ambil: ${o.pickupTime}` : ""} · {o.paymentMethodName}
+            {o.hasPaymentProof ? " · bukti bayar diterima" : " · bukti bayar belum diunggah"}
+          </p>
+          <OrderSteps status={o.status} stockCheck={o.stockCheck} />
+          <StockCheckNote stockCheck={o.stockCheck} />
+          <ul className="mt-2 space-y-1 text-sm">
+            {o.items.map((l, idx) => (
+              <li key={idx} className="flex justify-between gap-3">
+                <span className={l.isUnavailable ? "line-through decoration-rose-500" : ""}>
+                  {l.itemName}{" "}
+                  <span className="text-[var(--dim)]">
+                    ({l.brandName}
+                    {l.variantName ? ` · ${l.variantName}` : ""}) x{l.qty}
+                  </span>
+                  {l.isUnavailable && <SoldOutTag />}
+                </span>
+                <span className="price-num">{rp(l.unitPrice * l.qty)}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 flex items-center justify-between border-t border-[var(--border)] pt-2">
+            <button
+              type="button"
+              onClick={() => void result.refetch()}
+              className="text-sm font-semibold underline"
+            >
+              {result.isFetching ? "Memperbarui…" : "Perbarui"}
+            </button>
+            <span className="price-num font-bold">{rp(o.total)}</span>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
