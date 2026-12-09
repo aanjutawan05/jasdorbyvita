@@ -262,6 +262,8 @@ export const orderItems = sqliteTable("order_items", {
   isUnavailable: integer("is_unavailable", { mode: "boolean" })
     .notNull()
     .default(false),
+  // Pilihan minuman dari pelanggan, cth. "Less sugar, Tanpa es".
+  options: text("options").notNull().default(""),
 });
 
 export const settings = sqliteTable("settings", {

@@ -64,10 +64,35 @@ type Customer = { id: number; name: string; phone: string };
 
 type View = "katalog" | "checkout" | "akun" | "pesanan" | "admin";
 // Keranjang disimpan sebagai peta kunci baris -> jumlah. Kunci baris menu:
-// "i:{itemId}:{variantId|0}"; kunci baris paket bundling: "b:{bundleId}".
-// Varian berbeda dari menu yang sama adalah baris keranjang yang berbeda.
-export function itemCartKey(itemId: number, variantId: number | null): string {
-  return `i:${itemId}:${variantId ?? 0}`;
+// "i:{itemId}:{variantId|0}[:{gula}:{es}]"; kunci baris paket bundling:
+// "b:{bundleId}". Varian atau pilihan gula/es yang berbeda dari menu yang
+// sama adalah baris keranjang yang berbeda. Gula/es "normal" tidak ditulis,
+// jadi kunci lama tetap terbaca.
+export type DrinkLevel = "normal" | "less" | "none";
+const DRINK_LEVELS: DrinkLevel[] = ["normal", "less", "none"];
+function asDrinkLevel(v: string | undefined): DrinkLevel {
+  return v === "less" || v === "none" ? v : "normal";
+}
+export function itemCartKey(
+  itemId: number,
+  variantId: number | null,
+  sugar: DrinkLevel = "normal",
+  ice: DrinkLevel = "normal",
+): string {
+  const base = `i:${itemId}:${variantId ?? 0}`;
+  return sugar === "normal" && ice === "normal" ? base : `${base}:${sugar}:${ice}`;
+}
+// Teks pilihan minuman, sama dengan yang disimpan server di pesanan.
+export function drinkOptionsLabel(sugar: DrinkLevel, ice: DrinkLevel): string {
+  const parts: string[] = [];
+  if (sugar === "less") parts.push("Less sugar");
+  if (sugar === "none") parts.push("Tanpa gula");
+  if (ice === "less") parts.push("Less ice");
+  if (ice === "none") parts.push("Tanpa es");
+  return parts.join(", ");
+}
+function isIcedVariant(v: { name: string } | null): boolean {
+  return v === null || /\bice\b|\bes\b|iced/i.test(v.name);
 }
 export function bundleCartKey(bundleId: number): string {
   return `b:${bundleId}`;
@@ -78,6 +103,8 @@ type CartLine =
       kind: "item";
       item: EffectiveItem;
       variant: Variant | null;
+      sugar: DrinkLevel;
+      ice: DrinkLevel;
       qty: number;
     }
   | { key: string; kind: "bundle"; bundle: Bundle; qty: number };
@@ -96,6 +123,7 @@ type PlacedLine = {
   name: string;
   brandName: string;
   variantName: string;
+  options: string;
   qty: number;
   salePrice: number;
 };
@@ -562,15 +590,17 @@ export function App() {
         const item = effectiveById.get(Number(parts[1]));
         if (!item) return [];
         const variantId = Number(parts[2] ?? 0);
+        const sugar = asDrinkLevel(parts[3]);
+        const ice = asDrinkLevel(parts[4]);
         if (variantId === 0) {
-          return [{ key, kind: "item", item, variant: null, qty }];
+          return [{ key, kind: "item", item, variant: null, sugar, ice, qty }];
         }
         const variant =
           (variantsByItem.get(item.id) ?? []).find((v) => v.id === variantId) ??
           null;
         // Varian yang sudah dihapus admin: baris keranjang ikut hilang.
         if (!variant) return [];
-        return [{ key, kind: "item", item, variant, qty }];
+        return [{ key, kind: "item", item, variant, sugar, ice, qty }];
       }),
     [cart, effectiveById, bundlesById, variantsByItem],
   );
@@ -1435,10 +1465,18 @@ function ItemCard({
   const [variantId, setVariantId] = useState<number | null>(null);
   const selectedVariant =
     variants.find((v) => v.id === variantId) ?? variants[0] ?? null;
+  // Pilihan gula/es hanya untuk minuman (menu yang punya varian Hot/Ice);
+  // es hanya berlaku untuk varian dingin.
+  const isDrink = variants.length > 0;
+  const [sugar, setSugar] = useState<DrinkLevel>("normal");
+  const [iceLevel, setIceLevel] = useState<DrinkLevel>("normal");
+  const iced = isDrink && isIcedVariant(selectedVariant);
+  const effSugar: DrinkLevel = isDrink ? sugar : "normal";
+  const effIce: DrinkLevel = iced ? iceLevel : "normal";
   const delta = selectedVariant?.priceDelta ?? 0;
   const salePrice = item.salePrice + delta;
   const originalPrice = item.originalPrice + delta;
-  const cartKey = itemCartKey(item.id, selectedVariant?.id ?? null);
+  const cartKey = itemCartKey(item.id, selectedVariant?.id ?? null, effSugar, effIce);
   const qty = cart[cartKey] ?? 0;
   const discount =
     originalPrice > salePrice
@@ -1518,6 +1556,42 @@ function ItemCard({
                 </button>
               );
             })}
+          </div>
+        )}
+        {isDrink && !outOfStock && (
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <label className="text-[11px] font-semibold text-[var(--dim)]">
+              Gula
+              <select
+                value={sugar}
+                onChange={(e) => setSugar(asDrinkLevel(e.target.value))}
+                aria-label={`Tingkat gula ${item.name}`}
+                className="mt-0.5 w-full rounded-lg bg-[var(--bg)] px-1.5 py-1 text-[12px] font-medium text-[var(--text)] ring-1 ring-[var(--border)]"
+              >
+                {DRINK_LEVELS.map((lv) => (
+                  <option key={lv} value={lv}>
+                    {lv === "normal" ? "Normal" : lv === "less" ? "Less" : "Tanpa"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {iced && (
+              <label className="text-[11px] font-semibold text-[var(--dim)]">
+                Es
+                <select
+                  value={iceLevel}
+                  onChange={(e) => setIceLevel(asDrinkLevel(e.target.value))}
+                  aria-label={`Banyaknya es ${item.name}`}
+                  className="mt-0.5 w-full rounded-lg bg-[var(--bg)] px-1.5 py-1 text-[12px] font-medium text-[var(--text)] ring-1 ring-[var(--border)]"
+                >
+                  {DRINK_LEVELS.map((lv) => (
+                    <option key={lv} value={lv}>
+                      {lv === "normal" ? "Normal" : lv === "less" ? "Less" : "Tanpa"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         )}
         <div className="mt-auto pt-2">
@@ -1719,7 +1793,7 @@ function BundleCard({
 function buildWaLink(order: PlacedOrder): string {
   const lines = order.lines.map(
     (l) =>
-      `• ${l.name}${l.variantName ? ` (${l.variantName})` : ""} (${l.brandName}) x${l.qty} — ${rp(l.salePrice * l.qty)}`,
+      `• ${l.name}${l.variantName ? ` (${l.variantName})` : ""}${l.options ? ` [${l.options}]` : ""} (${l.brandName}) x${l.qty} — ${rp(l.salePrice * l.qty)}`,
   );
   const text = [
     `Halo Admin, saya *${order.name}* mau pesan:`,
@@ -1922,7 +1996,13 @@ function CheckoutView({
         note: note.trim(),
         items: lines.map((l) =>
           l.kind === "item"
-            ? { itemId: l.item.id, variantId: l.variant?.id, qty: l.qty }
+            ? {
+                itemId: l.item.id,
+                variantId: l.variant?.id,
+                qty: l.qty,
+                sugar: l.sugar,
+                ice: l.ice,
+              }
             : { bundleId: l.bundle.id, qty: l.qty },
         ),
       }),
@@ -1941,6 +2021,7 @@ function CheckoutView({
           name: lineDisplayName(l),
           brandName: brandNameOfBrand(lineBrandId(l)),
           variantName: l.kind === "item" ? (l.variant?.name ?? "") : "",
+          options: l.kind === "item" ? drinkOptionsLabel(l.sugar, l.ice) : "",
           qty: l.qty,
           salePrice: lineUnitPrice(l),
         })),
@@ -2101,6 +2182,9 @@ function CheckoutView({
                 ({brandNameOfBrand(lineBrandId(l))})
                 {l.kind === "item" && l.variant
                   ? ` · ${l.variant.name}`
+                  : ""}
+                {l.kind === "item" && drinkOptionsLabel(l.sugar, l.ice)
+                  ? ` · ${drinkOptionsLabel(l.sugar, l.ice)}`
                   : ""}{" "}
                 x{l.qty}
               </span>
@@ -2555,7 +2639,8 @@ export function OrderCard({
               {l.itemName}{" "}
               <span className="text-[var(--dim)]">
                 ({l.brandName}
-                {l.variantName ? ` · ${l.variantName}` : ""}) x{l.qty}
+                {l.variantName ? ` · ${l.variantName}` : ""}
+                {l.options ? ` · ${l.options}` : ""}) x{l.qty}
               </span>
               {l.isUnavailable && <SoldOutTag />}
             </span>
@@ -2802,7 +2887,8 @@ function OrderTracker({ initialCode }: { initialCode: string }) {
                   {l.itemName}{" "}
                   <span className="text-[var(--dim)]">
                     ({l.brandName}
-                    {l.variantName ? ` · ${l.variantName}` : ""}) x{l.qty}
+                    {l.variantName ? ` · ${l.variantName}` : ""}
+                {l.options ? ` · ${l.options}` : ""}) x{l.qty}
                   </span>
                   {l.isUnavailable && <SoldOutTag />}
                 </span>

@@ -1576,7 +1576,8 @@ function OrdersSection({ token, orders }: { token: string; orders: Order[] }) {
                   {l.itemName}{" "}
                   <span className="text-[var(--dim)]">
                     ({l.brandName}
-                    {l.variantName ? ` · ${l.variantName}` : ""}) x{l.qty}
+                    {l.variantName ? ` · ${l.variantName}` : ""}
+                    {l.options ? ` · ${l.options}` : ""}) x{l.qty}
                   </span>
                 </span>
                 <span className="price-num">{rp(l.unitPrice * l.qty)}</span>
@@ -1675,7 +1676,7 @@ function stockMessage(o: Order, soldOutNames: string[], result: string): string 
 }
 
 function lineLabel(l: Order["items"][number]): string {
-  return `${l.itemName}${l.variantName ? ` (${l.variantName})` : ""} x${l.qty}`;
+  return `${l.itemName}${l.variantName ? ` (${l.variantName})` : ""}${l.options ? ` [${l.options}]` : ""} x${l.qty}`;
 }
 
 function StockCheckPanel({ token, order }: { token: string; order: Order }) {

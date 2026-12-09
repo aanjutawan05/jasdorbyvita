@@ -1031,36 +1031,28 @@ function seedOutletOverride(
         return {
           originalPrice: Math.round((basePrice * 1.2) / 500) * 500,
           salePrice: Math.round((basePrice * 1.12) / 500) * 500,
-          stock: 20 - (itemIndex % 9),
+          stock: null,
           isAvailable: true,
         };
       case "Pakuwon City Mall":
         return {
           ...none,
-          stock: 15 - (itemIndex % 7),
-          // Satu menu terakhir tidak dijual di outlet ini.
-          isAvailable: itemIndex < itemCount - 1,
+          stock: null,
+          isAvailable: true,
         };
       case "Royal Plaza":
-        return { ...none, stock: 12 - (itemIndex % 6) };
+        return none;
       case "Siwalankerto":
-        // Outlet kecil: dua menu terakhir tidak dijual di sini.
-        return { ...none, isAvailable: itemIndex < itemCount - 2 };
+        return none;
       default:
-        // Ruko Ambengan (outlet utama): stok terlacak, harga bawaan.
-        return { ...none, stock: 24 - (itemIndex % 11) };
+        return none;
     }
   }
-  // Outlet nasional: pola jarang deterministik dari posisi outlet & menu.
-  const unavailable =
-    outletIndex % 4 === 3 && (itemIndex + outletIndex) % 11 === 0;
-  if (unavailable) return { ...none, isAvailable: false };
-  if ((itemIndex + outletIndex) % 3 === 0) {
-    return {
-      ...none,
-      stock: 8 + ((itemIndex * 7 + outletIndex * 5) % 18),
-    };
-  }
+  // Outlet nasional: tidak ada penimpa. Stok asli tidak diketahui dari
+  // seed; admin menandai menu habis lewat Cek stok di pesanan.
+  void outletIndex;
+  void itemIndex;
+  void itemCount;
   return none;
 }
 
@@ -1617,10 +1609,24 @@ const orderShape = z.object({
       unitPrice: z.number(),
       originalPrice: z.number(),
       variantName: z.string(),
+      options: z.string(),
       isUnavailable: z.boolean(),
     }),
   ),
 });
+
+// Pilihan minuman: tingkat gula dan es. "normal" tidak ditulis.
+const DRINK_LEVELS = ["normal", "less", "none"] as const;
+type DrinkLevel = (typeof DRINK_LEVELS)[number];
+
+function drinkOptionsText(sugar?: DrinkLevel, ice?: DrinkLevel): string {
+  const parts: string[] = [];
+  if (sugar === "less") parts.push("Less sugar");
+  if (sugar === "none") parts.push("Tanpa gula");
+  if (ice === "less") parts.push("Less ice");
+  if (ice === "none") parts.push("Tanpa es");
+  return parts.join(", ");
+}
 
 const ORDER_STATUSES = [
   "pending",
@@ -2264,6 +2270,8 @@ export const Actions = {
             variantId: z.number().int().positive().optional(),
             bundleId: z.number().int().positive().optional(),
             qty: z.number().int().min(1).max(50),
+            sugar: z.enum(DRINK_LEVELS).optional(),
+            ice: z.enum(DRINK_LEVELS).optional(),
           }),
         )
         .min(1)
@@ -2325,6 +2333,7 @@ export const Actions = {
         itemName: string;
         brandName: string;
         variantName: string;
+        options: string;
         qty: number;
         unitPrice: number;
         originalPrice: number;
@@ -2393,6 +2402,7 @@ export const Actions = {
             itemName: bundle.name,
             brandName: brandName.get(bundle.brandId) ?? "",
             variantName: "",
+            options: "",
             qty: line.qty,
             unitPrice: bundle.price,
             originalPrice: bundle.originalPrice,
@@ -2532,6 +2542,7 @@ export const Actions = {
           itemName: item.name,
           brandName: brandName.get(item.brandId) ?? "",
           variantName,
+          options: drinkOptionsText(line.sugar, line.ice),
           qty: line.qty,
           unitPrice,
           originalPrice,
@@ -2575,6 +2586,7 @@ export const Actions = {
           unitPrice: line.unitPrice,
           originalPrice: line.originalPrice,
           variantName: line.variantName,
+          options: line.options,
           bundleId: line.bundleId,
         });
         if (line.overrideId !== null && line.stockAfter !== null) {
@@ -2691,6 +2703,7 @@ export const Actions = {
               unitPrice: l.unitPrice,
               originalPrice: l.originalPrice,
               variantName: l.variantName,
+              options: l.options,
               isUnavailable: l.isUnavailable,
             })),
         })),
@@ -3045,6 +3058,7 @@ export const Actions = {
               unitPrice: l.unitPrice,
               originalPrice: l.originalPrice,
               variantName: l.variantName,
+              options: l.options,
               isUnavailable: l.isUnavailable,
             })),
         })),
@@ -3991,6 +4005,7 @@ export const Actions = {
             itemName: z.string(),
             brandName: z.string(),
             variantName: z.string(),
+            options: z.string(),
             qty: z.number(),
             unitPrice: z.number(),
             isUnavailable: z.boolean(),
@@ -4036,6 +4051,7 @@ export const Actions = {
             itemName: l.itemName,
             brandName: l.brandName,
             variantName: l.variantName,
+            options: l.options,
             qty: l.qty,
             unitPrice: l.unitPrice,
             isUnavailable: l.isUnavailable,

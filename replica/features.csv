@@ -7,7 +7,7 @@ Harga beda per outlet & kota,menu,must,yes,yes,Penyesuaian per outlet dan per ko
 Menu habis per outlet,menu,must,yes,yes,Admin tandai Habis saat cek pesanan -> stok 0 di outlet itu; Ada membuka lagi
 Tombol cepat Ada/Habis untuk admin saat pesanan masuk,menu,must,no,yes,Panel Cek stok di kartu pesanan admin + pesan WA siap kirim
 Varian ukuran dan suhu,kustomisasi,must,yes,yes,
-Pilihan gula / es / topping terstruktur,kustomisasi,should,yes,no,Sekarang hanya catatan bebas
+Pilihan gula / es / topping terstruktur,kustomisasi,should,yes,partial,Gula & es terstruktur (ikut ke keranjang/WA/admin/lacak); topping belum: tidak ada data topping asli
 Catatan pesanan,kustomisasi,must,yes,yes,
 Atur waktu pickup,checkout,must,yes,yes,
 Paket bundling / combo,checkout,should,yes,yes,

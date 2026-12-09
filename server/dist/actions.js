@@ -5735,7 +5735,8 @@ var orderItems = sqliteTable("order_items", {
   originalPrice: integer2("original_price").notNull().default(0),
   variantName: text("variant_name").notNull().default(""),
   bundleId: integer2("bundle_id").references(() => bundles.id),
-  isUnavailable: integer2("is_unavailable", { mode: "boolean" }).notNull().default(false)
+  isUnavailable: integer2("is_unavailable", { mode: "boolean" }).notNull().default(false),
+  options: text("options").notNull().default("")
 });
 var settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
@@ -9563,31 +9564,22 @@ function seedOutletOverride(outlet, outletIndex, itemIndex, itemCount, basePrice
         return {
           originalPrice: Math.round(basePrice * 1.2 / 500) * 500,
           salePrice: Math.round(basePrice * 1.12 / 500) * 500,
-          stock: 20 - itemIndex % 9,
+          stock: null,
           isAvailable: true
         };
       case "Pakuwon City Mall":
         return {
           ...none,
-          stock: 15 - itemIndex % 7,
-          isAvailable: itemIndex < itemCount - 1
+          stock: null,
+          isAvailable: true
         };
       case "Royal Plaza":
-        return { ...none, stock: 12 - itemIndex % 6 };
+        return none;
       case "Siwalankerto":
-        return { ...none, isAvailable: itemIndex < itemCount - 2 };
+        return none;
       default:
-        return { ...none, stock: 24 - itemIndex % 11 };
+        return none;
     }
-  }
-  const unavailable = outletIndex % 4 === 3 && (itemIndex + outletIndex) % 11 === 0;
-  if (unavailable)
-    return { ...none, isAvailable: false };
-  if ((itemIndex + outletIndex) % 3 === 0) {
-    return {
-      ...none,
-      stock: 8 + (itemIndex * 7 + outletIndex * 5) % 18
-    };
   }
   return none;
 }
@@ -9977,9 +9969,23 @@ var orderShape = object({
     unitPrice: number2(),
     originalPrice: number2(),
     variantName: string2(),
+    options: string2(),
     isUnavailable: boolean2()
   }))
 });
+var DRINK_LEVELS = ["normal", "less", "none"];
+function drinkOptionsText(sugar, ice) {
+  const parts = [];
+  if (sugar === "less")
+    parts.push("Less sugar");
+  if (sugar === "none")
+    parts.push("Tanpa gula");
+  if (ice === "less")
+    parts.push("Less ice");
+  if (ice === "none")
+    parts.push("Tanpa es");
+  return parts.join(", ");
+}
 var ORDER_STATUSES = [
   "pending",
   "processing",
@@ -10465,7 +10471,9 @@ var Actions = {
         itemId: number2().int().positive().optional(),
         variantId: number2().int().positive().optional(),
         bundleId: number2().int().positive().optional(),
-        qty: number2().int().min(1).max(50)
+        qty: number2().int().min(1).max(50),
+        sugar: _enum(DRINK_LEVELS).optional(),
+        ice: _enum(DRINK_LEVELS).optional()
       })).min(1).max(50)
     }),
     response: object({
@@ -10538,6 +10546,7 @@ var Actions = {
             itemName: bundle.name,
             brandName: brandName.get(bundle.brandId) ?? "",
             variantName: "",
+            options: "",
             qty: line.qty,
             unitPrice: bundle.price,
             originalPrice: bundle.originalPrice,
@@ -10632,6 +10641,7 @@ var Actions = {
           itemName: item.name,
           brandName: brandName.get(item.brandId) ?? "",
           variantName,
+          options: drinkOptionsText(line.sugar, line.ice),
           qty: line.qty,
           unitPrice,
           originalPrice,
@@ -10669,6 +10679,7 @@ var Actions = {
           unitPrice: line.unitPrice,
           originalPrice: line.originalPrice,
           variantName: line.variantName,
+          options: line.options,
           bundleId: line.bundleId
         });
         if (line.overrideId !== null && line.stockAfter !== null) {
@@ -10757,6 +10768,7 @@ var Actions = {
           unitPrice: l.unitPrice,
           originalPrice: l.originalPrice,
           variantName: l.variantName,
+          options: l.options,
           isUnavailable: l.isUnavailable
         }))
       })));
@@ -11018,6 +11030,7 @@ var Actions = {
           unitPrice: l.unitPrice,
           originalPrice: l.originalPrice,
           variantName: l.variantName,
+          options: l.options,
           isUnavailable: l.isUnavailable
         }))
       })));
@@ -11735,6 +11748,7 @@ var Actions = {
           itemName: string2(),
           brandName: string2(),
           variantName: string2(),
+          options: string2(),
           qty: number2(),
           unitPrice: number2(),
           isUnavailable: boolean2()
@@ -11770,6 +11784,7 @@ var Actions = {
             itemName: l.itemName,
             brandName: l.brandName,
             variantName: l.variantName,
+            options: l.options,
             qty: l.qty,
             unitPrice: l.unitPrice,
             isUnavailable: l.isUnavailable
