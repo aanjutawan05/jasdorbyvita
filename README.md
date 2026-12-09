@@ -22,8 +22,17 @@ npm start          # node server.mjs — http://localhost:3000
 Build ulang (butuh Bun, hanya untuk pengembangan):
 
 ```sh
+npm install        # termasuk paket lokal packages/space-sdk
 bun run build      # menghasilkan client/dist + server/dist
 ```
+
+`@hatch/space-sdk` adalah paket lokal di `packages/space-sdk` (pengganti
+SDK build lama yang tidak tersedia di npm). Isinya hanya yang dipakai
+aplikasi ini: `defineAction`/`z` (server), klien aksi + QueryClient +
+`fileToBase64` (client), macro `actionFields` (atribut input form dari
+skema zod) dan `buildClient` (Bun + Tailwind). Setelah mengubah kode di
+`client/src` atau `server/src`, jalankan `bun run build` lalu commit
+`client/dist` dan `server/dist`.
 
 ## Arsitektur
 

@@ -1,0 +1,14 @@
+{
+  "name": "@hatch/space-sdk",
+  "version": "0.0.0-local",
+  "private": true,
+  "description": "Pengganti lokal untuk SDK build lama. Hanya bagian yang dipakai Jasdor by Vita.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.tsx",
+    "./fields": "./src/fields.ts",
+    "./build": "./src/build.ts",
+    "./styles.css": "./src/styles.css"
+  }
+}
