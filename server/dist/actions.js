@@ -5628,6 +5628,17 @@ var outlets = sqliteTable("outlets", {
   closeTime: text("close_time").notNull().default("22:00"),
   isOpen: integer2("is_open", { mode: "boolean" }).notNull().default(true),
   priceAdjustPercent: integer2("price_adjust_percent").notNull().default(0),
+  latitude: real("latitude"),
+  longitude: real("longitude"),
+  sortOrder: integer2("sort_order").notNull().default(0),
+  createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
+});
+var toppings = sqliteTable("toppings", {
+  id: integer2("id").primaryKey({ autoIncrement: true }),
+  brandId: integer2("brand_id").notNull().references(() => brands.id),
+  name: text("name").notNull(),
+  price: integer2("price").notNull().default(0),
+  isAvailable: integer2("is_available", { mode: "boolean" }).notNull().default(true),
   sortOrder: integer2("sort_order").notNull().default(0),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
 });
@@ -9900,8 +9911,29 @@ var outletShape = object({
   closeTime: string2(),
   isOpen: boolean2(),
   priceAdjustPercent: number2(),
-  isOpenNow: boolean2()
+  isOpenNow: boolean2(),
+  latitude: number2().nullable(),
+  longitude: number2().nullable()
 });
+var toppingShape = object({
+  id: number2(),
+  brandId: number2(),
+  name: string2(),
+  price: number2(),
+  isAvailable: boolean2()
+});
+function toTopping(t) {
+  return {
+    id: t.id,
+    brandId: t.brandId,
+    name: t.name,
+    price: t.price,
+    isAvailable: t.isAvailable
+  };
+}
+async function loadToppings(db) {
+  return db.select().from(toppings).orderBy(asc(toppings.sortOrder), asc(toppings.id));
+}
 var variantShape = object({
   id: number2(),
   itemId: number2(),
@@ -9985,6 +10017,15 @@ function drinkOptionsText(sugar, ice) {
   if (ice === "none")
     parts.push("Tanpa es");
   return parts.join(", ");
+}
+function locationValues(latitude, longitude) {
+  if (latitude == null && longitude == null) {
+    return { latitude: null, longitude: null };
+  }
+  if (latitude == null || longitude == null) {
+    throw new Error("Lokasi outlet harus berisi garis lintang dan bujur.");
+  }
+  return { latitude, longitude };
 }
 var ORDER_STATUSES = [
   "pending",
@@ -10242,6 +10283,7 @@ var Actions = {
       variants: array(variantShape),
       bundles: array(bundleShape),
       outlets: array(outletShape),
+      toppings: array(toppingShape),
       overrides: array(overrideShape),
       cityPrices: array(cityPriceShape),
       priceSyncNote: string2(),
@@ -10314,8 +10356,11 @@ var Actions = {
           closeTime: o.closeTime,
           isOpen: o.isOpen,
           priceAdjustPercent: o.priceAdjustPercent,
-          isOpenNow: isOutletOpenNow(o)
+          isOpenNow: isOutletOpenNow(o),
+          latitude: o.latitude,
+          longitude: o.longitude
         })),
+        toppings: (await loadToppings(db)).filter((t) => t.isAvailable).map(toTopping),
         overrides: overrideRows.map((o) => ({
           itemId: o.itemId,
           outletId: o.outletId,
@@ -10473,7 +10518,8 @@ var Actions = {
         bundleId: number2().int().positive().optional(),
         qty: number2().int().min(1).max(50),
         sugar: _enum(DRINK_LEVELS).optional(),
-        ice: _enum(DRINK_LEVELS).optional()
+        ice: _enum(DRINK_LEVELS).optional(),
+        toppingIds: array(number2().int().positive()).max(5).optional()
       })).min(1).max(50)
     }),
     response: object({
@@ -10510,6 +10556,7 @@ var Actions = {
       let kenanganQty = 0;
       const lines = [];
       const outletSold = new Map;
+      const toppingById = new Map((await loadToppings(db)).map((t) => [t.id, t]));
       if (outlet) {
         const allOv = await db.select().from(itemOutletPrices).where(eq(itemOutletPrices.outletId, outlet.id));
         for (const ov of allOv)
@@ -10631,6 +10678,16 @@ var Actions = {
         }
         unitPrice += variantDelta;
         originalPrice += variantDelta;
+        const toppingNames = [];
+        for (const tid of new Set(line.toppingIds ?? [])) {
+          const t = toppingById.get(tid);
+          if (!t || !t.isAvailable || t.brandId !== item.brandId) {
+            throw new Error(`Topping untuk "${item.name}" sudah tidak tersedia. Segarkan katalog.`);
+          }
+          unitPrice += t.price;
+          originalPrice += t.price;
+          toppingNames.push(`+ ${t.name}`);
+        }
         total += unitPrice * line.qty;
         if (brandSlug.get(item.brandId) === "kopi-kenangan") {
           kenanganQty += line.qty;
@@ -10641,7 +10698,7 @@ var Actions = {
           itemName: item.name,
           brandName: brandName.get(item.brandId) ?? "",
           variantName,
-          options: drinkOptionsText(line.sugar, line.ice),
+          options: [drinkOptionsText(line.sugar, line.ice), ...toppingNames].filter(Boolean).join(", "),
           qty: line.qty,
           unitPrice,
           originalPrice,
@@ -10885,6 +10942,7 @@ var Actions = {
       variants: array(variantShape),
       bundles: array(bundleShape),
       outlets: array(outletShape),
+      toppings: array(toppingShape),
       overrides: array(overrideShape),
       cityPrices: array(cityPriceShape),
       payments: array(paymentShape),
@@ -11077,8 +11135,11 @@ var Actions = {
           closeTime: o.closeTime,
           isOpen: o.isOpen,
           priceAdjustPercent: o.priceAdjustPercent,
-          isOpenNow: isOutletOpenNow(o)
+          isOpenNow: isOutletOpenNow(o),
+          latitude: o.latitude,
+          longitude: o.longitude
         })),
+        toppings: (await loadToppings(db)).map(toTopping),
         overrides: overrideRows.map((o) => ({
           itemId: o.itemId,
           outletId: o.outletId,
@@ -11398,7 +11459,9 @@ var Actions = {
       openTime: string2().regex(/^\d{2}:\d{2}$/, "Format jam HH:MM").default("07:00"),
       closeTime: string2().regex(/^\d{2}:\d{2}$/, "Format jam HH:MM").default("22:00"),
       isOpen: boolean2().default(true),
-      priceAdjustPercent: number2().int().min(-50).max(200).default(0)
+      priceAdjustPercent: number2().int().min(-50).max(200).default(0),
+      latitude: number2().min(-90).max(90).nullable().optional(),
+      longitude: number2().min(-180).max(180).nullable().optional()
     }),
     response: object({ id: number2() }),
     async handler(ctx, args) {
@@ -11411,7 +11474,8 @@ var Actions = {
         openTime: args.openTime,
         closeTime: args.closeTime,
         isOpen: args.isOpen,
-        priceAdjustPercent: args.priceAdjustPercent
+        priceAdjustPercent: args.priceAdjustPercent,
+        ...args.latitude !== undefined || args.longitude !== undefined ? locationValues(args.latitude, args.longitude) : {}
       };
       if (args.id) {
         await db.update(outlets).set(values).where(eq(outlets.id, args.id));
@@ -11424,6 +11488,74 @@ var Actions = {
         throw new Error("Gagal menyimpan outlet.");
       ctx.invalidateQueries();
       return { id: outlet.id };
+    }
+  }),
+  adminSetOutletLocations: defineAction({
+    description: "Sets the map location (latitude/longitude) of many outlets at once, e.g. from a pasted list of outlet names and Google Maps links (admin).",
+    request: object({
+      token: string2().min(1).max(200),
+      entries: array(object({
+        outletId: number2().int().positive(),
+        latitude: number2().min(-90).max(90),
+        longitude: number2().min(-180).max(180)
+      })).min(1).max(3000)
+    }),
+    response: object({ updated: number2() }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      let updated = 0;
+      for (const e of args.entries) {
+        const res = await db.update(outlets).set(locationValues(e.latitude, e.longitude)).where(eq(outlets.id, e.outletId)).returning({ id: outlets.id });
+        updated += res.length;
+      }
+      ctx.invalidateQueries();
+      return { updated };
+    }
+  }),
+  adminSaveTopping: defineAction({
+    description: "Creates or updates a topping for a brand (name, price added to the drink, available flag) (admin).",
+    request: object({
+      token: string2().min(1).max(200),
+      id: number2().int().positive().optional(),
+      brandId: number2().int().positive(),
+      name: string2().trim().min(2).max(40),
+      price: number2().int().min(0).max(1e5),
+      isAvailable: boolean2().default(true)
+    }),
+    response: object({ id: number2() }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      const values = {
+        brandId: args.brandId,
+        name: args.name,
+        price: args.price,
+        isAvailable: args.isAvailable
+      };
+      if (args.id) {
+        await db.update(toppings).set(values).where(eq(toppings.id, args.id));
+        ctx.invalidateQueries();
+        return { id: args.id };
+      }
+      const inserted = await db.insert(toppings).values(values).returning({ id: toppings.id });
+      const row = inserted[0];
+      if (!row)
+        throw new Error("Gagal menyimpan topping.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    }
+  }),
+  adminDeleteTopping: defineAction({
+    description: "Deletes a topping (admin). Past orders keep its name and price.",
+    request: object({
+      token: string2().min(1).max(200),
+      toppingId: number2().int().positive()
+    }),
+    response: okResponse,
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      await db.delete(toppings).where(eq(toppings.id, args.toppingId));
+      ctx.invalidateQueries();
+      return { ok: true };
     }
   }),
   adminDeleteOutlet: defineAction({

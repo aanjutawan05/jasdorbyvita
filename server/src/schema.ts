@@ -3,6 +3,7 @@
 
 import {
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -68,6 +69,28 @@ export const outlets = sqliteTable("outlets", {
   // Berlaku hanya untuk harga yang tidak ditimpa per item di
   // item_outlet_prices (penimpa per item selalu menang).
   priceAdjustPercent: integer("price_adjust_percent").notNull().default(0),
+  // Titik lokasi outlet (diisi admin dari link Google Maps) untuk fitur
+  // "Outlet terdekat". NULL = belum diisi.
+  latitude: real("latitude"),
+  longitude: real("longitude"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+// Topping per brand (cth. boba, extra shot), nama & harga diisi admin.
+// Harga topping ditambahkan ke harga satuan minuman.
+export const toppings = sqliteTable("toppings", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  brandId: integer("brand_id")
+    .notNull()
+    .references(() => brands.id),
+  name: text("name").notNull(),
+  price: integer("price").notNull().default(0),
+  isAvailable: integer("is_available", { mode: "boolean" })
+    .notNull()
+    .default(true),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()

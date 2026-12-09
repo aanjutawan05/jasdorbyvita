@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   Info,
+  LocateFixed,
   MapPin,
   Minus,
   Package,
@@ -52,6 +53,7 @@ type Item = Catalog["items"][number];
 type Variant = Catalog["variants"][number];
 type Bundle = Catalog["bundles"][number];
 type Outlet = Catalog["outlets"][number];
+type Topping = Catalog["toppings"][number];
 type Override = Catalog["overrides"][number];
 type CityPrice = Catalog["cityPrices"][number];
 type Appearance = Catalog["appearance"];
@@ -64,7 +66,7 @@ type Customer = { id: number; name: string; phone: string };
 
 type View = "katalog" | "checkout" | "akun" | "pesanan" | "admin";
 // Keranjang disimpan sebagai peta kunci baris -> jumlah. Kunci baris menu:
-// "i:{itemId}:{variantId|0}[:{gula}:{es}]"; kunci baris paket bundling:
+// "i:{itemId}:{variantId|0}[:{gula}:{es}[:{toppingId.toppingId}]]"; kunci baris paket bundling:
 // "b:{bundleId}". Varian atau pilihan gula/es yang berbeda dari menu yang
 // sama adalah baris keranjang yang berbeda. Gula/es "normal" tidak ditulis,
 // jadi kunci lama tetap terbaca.
@@ -78,21 +80,152 @@ export function itemCartKey(
   variantId: number | null,
   sugar: DrinkLevel = "normal",
   ice: DrinkLevel = "normal",
+  toppingIds: number[] = [],
 ): string {
   const base = `i:${itemId}:${variantId ?? 0}`;
-  return sugar === "normal" && ice === "normal" ? base : `${base}:${sugar}:${ice}`;
+  const tops = [...new Set(toppingIds)].sort((a, b) => a - b);
+  if (sugar === "normal" && ice === "normal" && tops.length === 0) return base;
+  return tops.length > 0
+    ? `${base}:${sugar}:${ice}:${tops.join(".")}`
+    : `${base}:${sugar}:${ice}`;
 }
 // Teks pilihan minuman, sama dengan yang disimpan server di pesanan.
-export function drinkOptionsLabel(sugar: DrinkLevel, ice: DrinkLevel): string {
+export function drinkOptionsLabel(
+  sugar: DrinkLevel,
+  ice: DrinkLevel,
+  toppings: { name: string }[] = [],
+): string {
   const parts: string[] = [];
   if (sugar === "less") parts.push("Less sugar");
   if (sugar === "none") parts.push("Tanpa gula");
   if (ice === "less") parts.push("Less ice");
   if (ice === "none") parts.push("Tanpa es");
+  for (const t of toppings) parts.push(`+ ${t.name}`);
   return parts.join(", ");
+}
+function lineOptionsLabel(line: CartLine): string {
+  return line.kind === "item"
+    ? drinkOptionsLabel(line.sugar, line.ice, line.toppings)
+    : "";
+}
+function toppingsTotal(toppings: { price: number }[]): number {
+  return toppings.reduce((s, t) => s + t.price, 0);
 }
 function isIcedVariant(v: { name: string } | null): boolean {
   return v === null || /\bice\b|\bes\b|iced/i.test(v.name);
+}
+// Jarak garis lurus (km) antara dua titik lintang/bujur.
+export function distanceKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+export function formatKm(km: number): string {
+  return km < 1
+    ? `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m`
+    : `${km.toLocaleString("id-ID", { maximumFractionDigits: km < 10 ? 1 : 0 })} km`;
+}
+function outletDistance(
+  o: { latitude: number | null; longitude: number | null },
+  from: { lat: number; lng: number } | null,
+): number | null {
+  if (!from || o.latitude === null || o.longitude === null) return null;
+  return distanceKm(from, { lat: o.latitude, lng: o.longitude });
+}
+// Nama kota/kabupaten dinormalkan untuk dicocokkan: "Kota Bekasi",
+// "Bekasi Kota" dan "Bekasi" sama-sama jadi "bekasi"; "Kabupaten Bogor"
+// jadi "bogor".
+export function normCity(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[.,]/g, " ")
+    .replace(/\b(kota administrasi|kota adm|kabupaten|kab|kota|city|regency)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+// Mencocokkan nama-nama wilayah dari peta dengan daftar kota outlet.
+// Yang lebih spesifik (kota, lalu kabupaten, lalu provinsi) diutamakan.
+function cityKind(raw: string): "kota" | "kab" | "none" {
+  const t = raw.toLowerCase();
+  if (/\bkota\b|\bcity\b/.test(t)) return "kota";
+  if (/\bkabupaten\b|\bkab\b|\bregency\b/.test(t)) return "kab";
+  return "none";
+}
+export function matchOutletCity(
+  placeNames: string[],
+  outletCities: string[],
+): string | null {
+  for (const name of placeNames) {
+    const base = normCity(name);
+    if (!base) continue;
+    const same = outletCities.filter((c) => normCity(c) === base);
+    if (same.length === 0) continue;
+    // "Kabupaten Bekasi" -> "Bekasi" (bukan "Bekasi Kota"), dan sebaliknya.
+    const kind = cityKind(name);
+    const order =
+      kind === "kab"
+        ? (["kab", "none", "kota"] as const)
+        : (["kota", "none", "kab"] as const);
+    for (const k of order) {
+      const hit = same.find((c) => cityKind(c) === k);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+type ReverseGeo = { label: string; names: string[] };
+const reverseGeoCache = new Map<string, ReverseGeo>();
+// Nama wilayah dari titik lokasi lewat OpenStreetMap (Nominatim). Dipanggil
+// sekali per tombol, dari browser pelanggan sendiri.
+async function reverseGeocode(lat: number, lng: number): Promise<ReverseGeo> {
+  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = reverseGeoCache.get(key);
+  if (cached) return cached;
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=id&lat=${lat}&lon=${lng}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`reverse ${res.status}`);
+  const body = (await res.json()) as {
+    address?: Record<string, string | undefined>;
+  };
+  const a = body.address ?? {};
+  const names = [
+    a.city,
+    a.town,
+    a.municipality,
+    a.city_district,
+    a.county,
+    a.state_district,
+    a.state,
+  ].filter((x): x is string => typeof x === "string" && x.length > 0);
+  const out = { label: names[0] ?? "", names };
+  reverseGeoCache.set(key, out);
+  return out;
+}
+// Link Google Maps resmi (Maps URLs): membuka peta di HP pelanggan dan
+// mencari outlet brand di sekitar lokasinya.
+export function mapsSearchUrl(
+  query: string,
+  near: { lat: number; lng: number } | null,
+): string {
+  const q = encodeURIComponent(query);
+  return near
+    ? `https://www.google.com/maps/search/${q}/@${near.lat.toFixed(5)},${near.lng.toFixed(5)},14z`
+    : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+export function outletMapsUrl(
+  brandName: string,
+  o: { name: string; city: string; latitude: number | null; longitude: number | null },
+): string {
+  return o.latitude !== null && o.longitude !== null
+    ? `https://www.google.com/maps/search/?api=1&query=${o.latitude},${o.longitude}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${brandName} ${o.name} ${o.city}`.trim())}`;
 }
 export function bundleCartKey(bundleId: number): string {
   return `b:${bundleId}`;
@@ -105,18 +238,23 @@ type CartLine =
       variant: Variant | null;
       sugar: DrinkLevel;
       ice: DrinkLevel;
+      toppings: Topping[];
       qty: number;
     }
   | { key: string; kind: "bundle"; bundle: Bundle; qty: number };
 
 export function lineUnitPrice(line: CartLine): number {
   return line.kind === "item"
-    ? line.item.salePrice + (line.variant?.priceDelta ?? 0)
+    ? line.item.salePrice +
+        (line.variant?.priceDelta ?? 0) +
+        toppingsTotal(line.toppings)
     : line.bundle.price;
 }
 export function lineUnitOriginal(line: CartLine): number {
   return line.kind === "item"
-    ? line.item.originalPrice + (line.variant?.priceDelta ?? 0)
+    ? line.item.originalPrice +
+        (line.variant?.priceDelta ?? 0) +
+        toppingsTotal(line.toppings)
     : line.bundle.originalPrice;
 }
 type PlacedLine = {
@@ -387,6 +525,13 @@ export function App() {
   );
   const [outletSel, setOutletSel] = useState<Record<number, number>>(loadOutletSel);
   const [cityFilter, setCityFilter] = useState("");
+  // Lokasi HP pelanggan (hanya di memori, tidak dikirim ke server) untuk
+  // fitur "Outlet terdekat".
+  const [userLoc, setUserLoc] = useState<{ lat: number; lng: number } | null>(
+    null,
+  );
+  const [locating, setLocating] = useState(false);
+  const [nearestNote, setNearestNote] = useState("");
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(
     () => localStorage.getItem(WELCOME_KEY) !== "1",
@@ -451,6 +596,7 @@ export function App() {
   const allVariants = catalog.data?.variants ?? [];
   const allBundles = catalog.data?.bundles ?? [];
   const allOutlets = catalog.data?.outlets ?? [];
+  const allToppings = catalog.data?.toppings ?? [];
   const allOverrides = catalog.data?.overrides ?? [];
   const allCityPrices = catalog.data?.cityPrices ?? [];
   const storeOpen = catalog.data?.storeOpen ?? true;
@@ -510,9 +656,19 @@ export function App() {
     }
     return [...seen];
   }, [brandOutlets]);
-  const visibleOutlets: Outlet[] = cityFilter
+  const outletsInCity: Outlet[] = cityFilter
     ? brandOutlets.filter((o) => o.city === cityFilter)
     : brandOutlets;
+  // Setelah lokasi HP diketahui, outlet yang lokasinya sudah diisi admin
+  // diurutkan dari yang terdekat.
+  const visibleOutlets: Outlet[] = userLoc
+    ? [...outletsInCity].sort(
+        (a, b) =>
+          (outletDistance(a, userLoc) ?? Infinity) -
+          (outletDistance(b, userLoc) ?? Infinity),
+      )
+    : outletsInCity;
+
   const activeOutlet: Outlet | null =
     brandOutlets.find((o) => o.id === outletSel[activeBrand?.id ?? -1]) ??
     brandOutlets[0] ??
@@ -578,6 +734,13 @@ export function App() {
     () => new Map(brandBundles.map((b) => [b.id, b])),
     [brandBundles],
   );
+  const brandToppings: Topping[] = useMemo(
+    () =>
+      activeBrand
+        ? allToppings.filter((t) => t.brandId === activeBrand.id && t.isAvailable)
+        : [],
+    [allToppings, activeBrand],
+  );
 
   const cartLines: CartLine[] = useMemo(
     () =>
@@ -592,17 +755,29 @@ export function App() {
         const variantId = Number(parts[2] ?? 0);
         const sugar = asDrinkLevel(parts[3]);
         const ice = asDrinkLevel(parts[4]);
+        const toppingIds = (parts[5] ?? "")
+          .split(".")
+          .filter(Boolean)
+          .map(Number);
+        const toppings = toppingIds.flatMap((id) => {
+          const t = brandToppings.find((x) => x.id === id);
+          return t ? [t] : [];
+        });
+        // Topping yang sudah dihapus/dinonaktifkan admin: baris ikut hilang.
+        if (toppings.length !== toppingIds.length) return [];
         if (variantId === 0) {
-          return [{ key, kind: "item", item, variant: null, sugar, ice, qty }];
+          return [
+            { key, kind: "item", item, variant: null, sugar, ice, toppings, qty },
+          ];
         }
         const variant =
           (variantsByItem.get(item.id) ?? []).find((v) => v.id === variantId) ??
           null;
         // Varian yang sudah dihapus admin: baris keranjang ikut hilang.
         if (!variant) return [];
-        return [{ key, kind: "item", item, variant, sugar, ice, qty }];
+        return [{ key, kind: "item", item, variant, sugar, ice, toppings, qty }];
       }),
-    [cart, effectiveById, bundlesById, variantsByItem],
+    [cart, effectiveById, bundlesById, variantsByItem, brandToppings],
   );
   const cartTotal = cartLines.reduce(
     (s, l) => s + lineUnitPrice(l) * l.qty,
@@ -632,6 +807,7 @@ export function App() {
     setBrandId(id);
     setCategory("Semua");
     setCityFilter("");
+    setNearestNote("");
   }
 
   function selectCity(city: string) {
@@ -640,6 +816,80 @@ export function App() {
     // Memilih kota langsung mengarahkan ke outlet pertama di kota itu.
     const first = brandOutlets.find((o) => o.city === city);
     if (first) selectOutlet(first.id);
+  }
+
+  // Outlet yang titik lokasinya diisi admin dan cukup dekat (≤ 15 km)
+  // dipilih langsung; selain itu kota pelanggan dicari dari peta.
+  async function locateNearest(from: { lat: number; lng: number }) {
+    if (!activeBrand) return;
+    const ranked = brandOutlets
+      .map((o) => ({ o, km: outletDistance(o, from) }))
+      .filter((x): x is { o: Outlet; km: number } => x.km !== null && x.km <= 15)
+      .sort((a, b) => a.km - b.km);
+    const best = ranked.find((x) => outletOpenNow(x.o)) ?? ranked[0];
+    if (best) {
+      setCityFilter(best.o.city);
+      selectOutlet(best.o.id);
+      setNearestNote(
+        `Outlet terdekat: ${best.o.name} (±${formatKm(best.km)})${outletOpenNow(best.o) ? "" : " · sedang tutup"}`,
+      );
+      return;
+    }
+    setLocating(true);
+    try {
+      const geo = await reverseGeocode(from.lat, from.lng);
+      const city = matchOutletCity(geo.names, brandCities);
+      if (city) {
+        setCityFilter(city);
+        const inCity = brandOutlets.filter((o) => o.city === city);
+        const first = inCity.find((o) => outletOpenNow(o)) ?? inCity[0];
+        if (first) selectOutlet(first.id);
+        setNearestNote(
+          `Lokasi Anda: ${geo.label || city}. Ada ${inCity.length} outlet ${activeBrand.name} di ${city}. Cek yang paling dekat lewat Google Maps, lalu pilih outletnya di bawah. (Nama wilayah: © OpenStreetMap)`,
+        );
+      } else {
+        setNearestNote(
+          `Belum ada outlet ${activeBrand.name} di daftar untuk ${geo.label || "kota Anda"}. Cek lewat Google Maps, atau pilih kota lain. (Nama wilayah: © OpenStreetMap)`,
+        );
+      }
+    } catch {
+      setNearestNote(
+        "Nama kota dari lokasi Anda belum terbaca. Cek lewat Google Maps, atau pilih kota secara manual.",
+      );
+    } finally {
+      setLocating(false);
+    }
+  }
+
+  function findNearestOutlet() {
+    if (!activeBrand) return;
+    if (userLoc) {
+      void locateNearest(userLoc);
+      return;
+    }
+    if (!("geolocation" in navigator)) {
+      setNearestNote("Browser ini tidak bisa membaca lokasi. Pilih kota secara manual ya.");
+      return;
+    }
+    setLocating(true);
+    setNearestNote("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserLoc(here);
+        void locateNearest(here);
+      },
+      (err) => {
+        setLocating(false);
+        setNearestNote(
+          err.code === err.PERMISSION_DENIED
+            ? "Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, atau pilih kota secara manual."
+            : "Lokasi HP belum terbaca. Coba lagi di tempat terbuka, atau pilih kota secara manual.",
+        );
+      },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
+    );
   }
 
   function selectOutlet(outletId: number) {
@@ -929,6 +1179,34 @@ export function App() {
 
                 {brandOutlets.length > 0 && activeOutlet && (
                   <div className="mt-3">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={findNearestOutlet}
+                        disabled={locating}
+                        className="flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold shadow-sm ring-1 ring-[var(--border)] disabled:opacity-60"
+                      >
+                        <LocateFixed size={15} aria-hidden />
+                        {locating ? "Mencari lokasi…" : "Outlet terdekat"}
+                      </button>
+                      <a
+                        href={mapsSearchUrl(activeBrand?.name ?? "", userLoc)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold shadow-sm ring-1 ring-[var(--border)]"
+                      >
+                        <MapPin size={15} aria-hidden />
+                        Cari di Google Maps
+                      </a>
+                      {nearestNote && (
+                        <span
+                          role="status"
+                          className="basis-full text-xs font-medium text-[var(--dim)]"
+                        >
+                          {nearestNote}
+                        </span>
+                      )}
+                    </div>
                     {brandCities.length > 1 && (
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <label
@@ -967,13 +1245,14 @@ export function App() {
                       {visibleOutlets.map((o) => {
                         const active = o.id === activeOutlet.id;
                         const open = outletOpenNow(o);
+                        const km = outletDistance(o, userLoc);
                         return (
                           <button
                             key={o.id}
                             type="button"
                             onClick={() => selectOutlet(o.id)}
                             aria-pressed={active}
-                            aria-label={`Outlet ${o.name}${o.city ? `, ${o.city}` : ""}, ${open ? "buka" : "tutup"}, jam operasional ${o.openTime} sampai ${o.closeTime}`}
+                            aria-label={`Outlet ${o.name}${o.city ? `, ${o.city}` : ""}${km !== null ? `, ${formatKm(km)}` : ""}, ${open ? "buka" : "tutup"}, jam operasional ${o.openTime} sampai ${o.closeTime}`}
                             className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold shadow-sm ring-1 ${
                               active
                                 ? "bg-[var(--text)] text-[var(--bg)] ring-[var(--text)]"
@@ -982,6 +1261,11 @@ export function App() {
                           >
                             <MapPin size={14} aria-hidden />
                             {o.name}
+                            {km !== null && (
+                              <span className="text-xs font-medium">
+                                · {formatKm(km)}
+                              </span>
+                            )}
                             <span
                               aria-hidden
                               className={`h-1.5 w-1.5 rounded-full ${open ? "bg-emerald-500" : "bg-rose-500"}`}
@@ -1005,9 +1289,17 @@ export function App() {
                           aria-hidden
                           className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
                         />
-                        Stok &amp; harga live dari outlet {activeOutlet.name}
+                        Harga untuk outlet {activeOutlet.name}
                         {activeOutlet.city ? ` · ${activeOutlet.city}` : ""} ·
-                        Buka sampai {activeOutlet.closeTime}
+                        Buka sampai {activeOutlet.closeTime} ·{" "}
+                        <a
+                          href={outletMapsUrl(activeBrand?.name ?? "", activeOutlet)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold underline"
+                        >
+                          Lihat lokasi di Maps
+                        </a>
                       </p>
                     ) : (
                       <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
@@ -1062,6 +1354,7 @@ export function App() {
                 brand={activeBrand}
                 items={effectiveItems}
                 variantsByItem={variantsByItem}
+                toppings={brandToppings}
                 bundles={brandBundles}
                 outletName={activeOutlet?.name ?? null}
                 category={category}
@@ -1280,6 +1573,7 @@ function CatalogSection({
   brand,
   items,
   variantsByItem,
+  toppings,
   bundles,
   outletName,
   category,
@@ -1297,6 +1591,7 @@ function CatalogSection({
   brand: Brand;
   items: EffectiveItem[];
   variantsByItem: Map<number, Variant[]>;
+  toppings: Topping[];
   bundles: Bundle[];
   outletName: string | null;
   category: string;
@@ -1393,6 +1688,7 @@ function CatalogSection({
               item={item}
               brand={brand}
               variants={variantsByItem.get(item.id) ?? []}
+              toppings={toppings}
               cart={cart}
               onSetQty={onSetQty}
               orderingClosed={orderingClosed}
@@ -1448,6 +1744,7 @@ function ItemCard({
   item,
   brand,
   variants,
+  toppings,
   cart,
   onSetQty,
   orderingClosed,
@@ -1456,6 +1753,7 @@ function ItemCard({
   item: EffectiveItem;
   brand: Brand;
   variants: Variant[];
+  toppings: Topping[];
   cart: Record<string, number>;
   onSetQty: (key: string, qty: number) => void;
   orderingClosed: boolean;
@@ -1473,10 +1771,22 @@ function ItemCard({
   const iced = isDrink && isIcedVariant(selectedVariant);
   const effSugar: DrinkLevel = isDrink ? sugar : "normal";
   const effIce: DrinkLevel = iced ? iceLevel : "normal";
-  const delta = selectedVariant?.priceDelta ?? 0;
+  // Topping (dari admin) hanya untuk minuman.
+  const [toppingSel, setToppingSel] = useState<number[]>([]);
+  const chosenToppings = isDrink
+    ? toppings.filter((t) => toppingSel.includes(t.id))
+    : [];
+  const delta =
+    (selectedVariant?.priceDelta ?? 0) + toppingsTotal(chosenToppings);
   const salePrice = item.salePrice + delta;
   const originalPrice = item.originalPrice + delta;
-  const cartKey = itemCartKey(item.id, selectedVariant?.id ?? null, effSugar, effIce);
+  const cartKey = itemCartKey(
+    item.id,
+    selectedVariant?.id ?? null,
+    effSugar,
+    effIce,
+    chosenToppings.map((t) => t.id),
+  );
   const qty = cart[cartKey] ?? 0;
   const discount =
     originalPrice > salePrice
@@ -1594,6 +1904,43 @@ function ItemCard({
             )}
           </div>
         )}
+        {isDrink && !outOfStock && toppings.length > 0 && (
+          <div
+            className="mt-2 flex flex-wrap gap-1"
+            role="group"
+            aria-label={`Topping ${item.name}`}
+          >
+            {toppings.map((t) => {
+              const on = toppingSel.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() =>
+                    setToppingSel((prev) =>
+                      on
+                        ? prev.filter((x) => x !== t.id)
+                        : prev.length >= 5
+                          ? prev
+                          : [...prev, t.id],
+                    )
+                  }
+                  aria-label={`Topping ${t.name} untuk ${item.name}${t.price > 0 ? `, tambah ${rp(t.price)}` : ""}`}
+                  className={`rounded-full px-2 py-1 text-[11px] font-semibold ring-1 ${
+                    on
+                      ? "bg-[var(--accent)] text-white ring-[var(--accent)]"
+                      : "text-[var(--dim)] ring-[var(--border)]"
+                  }`}
+                >
+                  {on ? "✓ " : "+ "}
+                  {t.name}
+                  {t.price > 0 ? ` ${rp(t.price)}` : ""}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="mt-auto pt-2">
           {!outOfStock ? (
             <>
@@ -1605,7 +1952,7 @@ function ItemCard({
               {/* Harga asli (dicoret) di kiri, harga jual di kanan,
                   selalu berdampingan dalam satu baris. */}
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                {showOriginalPrice && originalPrice > 0 && (
+                {showOriginalPrice && originalPrice > salePrice && (
                   <span className="price-num text-sm font-semibold text-[var(--dim)] line-through">
                     {rp(originalPrice)}
                   </span>
@@ -2002,6 +2349,8 @@ function CheckoutView({
                 qty: l.qty,
                 sugar: l.sugar,
                 ice: l.ice,
+                toppingIds:
+                  l.toppings.length > 0 ? l.toppings.map((t) => t.id) : undefined,
               }
             : { bundleId: l.bundle.id, qty: l.qty },
         ),
@@ -2021,7 +2370,7 @@ function CheckoutView({
           name: lineDisplayName(l),
           brandName: brandNameOfBrand(lineBrandId(l)),
           variantName: l.kind === "item" ? (l.variant?.name ?? "") : "",
-          options: l.kind === "item" ? drinkOptionsLabel(l.sugar, l.ice) : "",
+          options: lineOptionsLabel(l),
           qty: l.qty,
           salePrice: lineUnitPrice(l),
         })),
@@ -2183,8 +2532,8 @@ function CheckoutView({
                 {l.kind === "item" && l.variant
                   ? ` · ${l.variant.name}`
                   : ""}
-                {l.kind === "item" && drinkOptionsLabel(l.sugar, l.ice)
-                  ? ` · ${drinkOptionsLabel(l.sugar, l.ice)}`
+                {lineOptionsLabel(l)
+                  ? ` · ${lineOptionsLabel(l)}`
                   : ""}{" "}
                 x{l.qty}
               </span>
