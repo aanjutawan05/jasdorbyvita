@@ -5714,8 +5714,13 @@ var orders = sqliteTable("orders", {
   paymentMethodName: text("payment_method_name").notNull().default(""),
   total: integer2("total").notNull(),
   status: text("status", {
-    enum: ["pending", "processing", "done", "cancelled"]
+    enum: ["pending", "processing", "ready", "done", "cancelled"]
   }).notNull().default("pending"),
+  stockCheck: text("stock_check", {
+    enum: ["unchecked", "available", "partial", "unavailable"]
+  }).notNull().default("unchecked"),
+  stockCheckedAt: integer2("stock_checked_at", { mode: "timestamp_ms" }),
+  statusUpdatedAt: integer2("status_updated_at", { mode: "timestamp_ms" }),
   note: text("note").notNull().default(""),
   createdAt: integer2("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date)
 });
@@ -5729,7 +5734,8 @@ var orderItems = sqliteTable("order_items", {
   unitPrice: integer2("unit_price").notNull(),
   originalPrice: integer2("original_price").notNull().default(0),
   variantName: text("variant_name").notNull().default(""),
-  bundleId: integer2("bundle_id").references(() => bundles.id)
+  bundleId: integer2("bundle_id").references(() => bundles.id),
+  isUnavailable: integer2("is_unavailable", { mode: "boolean" }).notNull().default(false)
 });
 var settings = sqliteTable("settings", {
   key: text("key").primaryKey(),
@@ -9958,17 +9964,33 @@ var orderShape = object({
   paymentProofUrl: string2().nullable(),
   total: number2(),
   status: string2(),
+  stockCheck: string2(),
+  stockCheckedAt: string2().nullable(),
+  statusUpdatedAt: string2().nullable(),
   note: string2(),
   createdAt: string2(),
   items: array(object({
+    id: number2(),
     itemName: string2(),
     brandName: string2(),
     qty: number2(),
     unitPrice: number2(),
     originalPrice: number2(),
-    variantName: string2()
+    variantName: string2(),
+    isUnavailable: boolean2()
   }))
 });
+var ORDER_STATUSES = [
+  "pending",
+  "processing",
+  "ready",
+  "done",
+  "cancelled"
+];
+function phoneKey(raw) {
+  const n = normalizePhone(raw);
+  return n.startsWith("8") ? `62${n}` : n;
+}
 var okResponse = object({ ok: literal(true) });
 var appearanceShape = object({
   storeName: string2(),
@@ -10722,15 +10744,20 @@ var Actions = {
         paymentProofUrl: o.paymentProofBlobKey ? await ctx.blobs.getUrl(o.paymentProofBlobKey) : null,
         total: o.total,
         status: o.status,
+        stockCheck: o.stockCheck,
+        stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+        statusUpdatedAt: o.statusUpdatedAt ? o.statusUpdatedAt.toISOString() : null,
         note: o.note,
         createdAt: o.createdAt.toISOString(),
         items: allLines.filter((l) => l.orderId === o.id).map((l) => ({
+          id: l.id,
           itemName: l.itemName,
           brandName: l.brandName,
           qty: l.qty,
           unitPrice: l.unitPrice,
           originalPrice: l.originalPrice,
-          variantName: l.variantName
+          variantName: l.variantName,
+          isUnavailable: l.isUnavailable
         }))
       })));
       return { orders: orders2 };
@@ -10946,7 +10973,7 @@ var Actions = {
           qty: v.qty,
           revenue: v.revenue
         })).sort((a, b) => b.revenue - a.revenue),
-        byStatus: ["pending", "processing", "done", "cancelled"].map((status) => ({
+        byStatus: ORDER_STATUSES.map((status) => ({
           status,
           count: allOrderRows.filter((o) => o.status === status).length
         })),
@@ -10978,15 +11005,20 @@ var Actions = {
         paymentProofUrl: o.paymentProofBlobKey ? await ctx.blobs.getUrl(o.paymentProofBlobKey) : null,
         total: o.total,
         status: o.status,
+        stockCheck: o.stockCheck,
+        stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+        statusUpdatedAt: o.statusUpdatedAt ? o.statusUpdatedAt.toISOString() : null,
         note: o.note,
         createdAt: o.createdAt.toISOString(),
         items: allLines.filter((l) => l.orderId === o.id).map((l) => ({
+          id: l.id,
           itemName: l.itemName,
           brandName: l.brandName,
           qty: l.qty,
           unitPrice: l.unitPrice,
           originalPrice: l.originalPrice,
-          variantName: l.variantName
+          variantName: l.variantName,
+          isUnavailable: l.isUnavailable
         }))
       })));
       return {
@@ -11606,18 +11638,144 @@ var Actions = {
     }
   }),
   adminUpdateOrderStatus: defineAction({
-    description: "Updates an order's status (pending/processing/done/cancelled) (admin).",
+    description: "Updates an order's status (pending/processing/ready/done/cancelled) (admin).",
     request: object({
       token: string2().min(1).max(200),
       orderId: number2().int().positive(),
-      status: _enum(["pending", "processing", "done", "cancelled"])
+      status: _enum(ORDER_STATUSES)
     }),
     response: okResponse,
     async handler(ctx, args) {
       const db = await requireAdmin(ctx, args.token);
-      await db.update(orders).set({ status: args.status }).where(eq(orders.id, args.orderId));
+      await db.update(orders).set({ status: args.status, statusUpdatedAt: new Date }).where(eq(orders.id, args.orderId));
       ctx.invalidateQueries();
       return { ok: true };
+    }
+  }),
+  adminCheckOrderStock: defineAction({
+    description: "Records the admin's availability check for an order (admin checked the brand's own app): marks which order lines are sold out, sets the order's stock-check result, and optionally mirrors it to the catalog for that outlet (sold-out lines get stock 0 there; lines found available clear a stock-0 mark).",
+    request: object({
+      token: string2().min(1).max(200),
+      orderId: number2().int().positive(),
+      unavailableLineIds: array(number2().int().positive()).max(200),
+      updateCatalog: boolean2()
+    }),
+    response: object({
+      ok: literal(true),
+      stockCheck: _enum(["available", "partial", "unavailable"]),
+      catalogUpdated: number2()
+    }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      const [order] = await db.select().from(orders).where(eq(orders.id, args.orderId));
+      if (!order)
+        throw new Error("Pesanan tidak ditemukan.");
+      const lines = await db.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+      if (lines.length === 0)
+        throw new Error("Pesanan ini tidak punya item.");
+      const soldOut = new Set(args.unavailableLineIds.filter((id) => lines.some((l) => l.id === id)));
+      for (const l of lines) {
+        await db.update(orderItems).set({ isUnavailable: soldOut.has(l.id) }).where(eq(orderItems.id, l.id));
+      }
+      const stockCheck = soldOut.size === 0 ? "available" : soldOut.size === lines.length ? "unavailable" : "partial";
+      await db.update(orders).set({ stockCheck, stockCheckedAt: new Date }).where(eq(orders.id, order.id));
+      let catalogUpdated = 0;
+      if (args.updateCatalog && order.outletId !== null) {
+        const outletId = order.outletId;
+        const byItem = new Map;
+        for (const l of lines) {
+          if (l.itemId === null)
+            continue;
+          const out = soldOut.has(l.id);
+          byItem.set(l.itemId, (byItem.get(l.itemId) ?? false) || out);
+        }
+        for (const [itemId, isSoldOut] of byItem) {
+          const [existing] = await db.select().from(itemOutletPrices).where(and(eq(itemOutletPrices.itemId, itemId), eq(itemOutletPrices.outletId, outletId)));
+          if (isSoldOut) {
+            if (existing) {
+              if (existing.stock !== 0) {
+                await db.update(itemOutletPrices).set({ stock: 0 }).where(eq(itemOutletPrices.id, existing.id));
+                catalogUpdated += 1;
+              }
+            } else {
+              await db.insert(itemOutletPrices).values({ itemId, outletId, stock: 0, isAvailable: true });
+              catalogUpdated += 1;
+            }
+          } else if (existing && existing.stock === 0) {
+            await db.update(itemOutletPrices).set({ stock: null }).where(eq(itemOutletPrices.id, existing.id));
+            catalogUpdated += 1;
+          }
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true, stockCheck, catalogUpdated };
+    }
+  }),
+  trackOrder: defineAction({
+    description: "Public order tracking: returns one order's status, stock-check result and lines when the order code and the WhatsApp number used at checkout both match. No login needed.",
+    request: object({
+      code: string2().trim().min(4).max(20),
+      phone: string2().trim().min(9).max(20)
+    }),
+    response: object({
+      order: object({
+        code: string2(),
+        customerName: string2(),
+        outletName: string2(),
+        pickupTime: string2(),
+        paymentMethodName: string2(),
+        hasPaymentProof: boolean2(),
+        total: number2(),
+        status: string2(),
+        stockCheck: string2(),
+        stockCheckedAt: string2().nullable(),
+        statusUpdatedAt: string2().nullable(),
+        createdAt: string2(),
+        items: array(object({
+          itemName: string2(),
+          brandName: string2(),
+          variantName: string2(),
+          qty: number2(),
+          unitPrice: number2(),
+          isUnavailable: boolean2()
+        }))
+      })
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db();
+      const code = args.code.trim().toUpperCase();
+      const [o] = await db.select().from(orders).where(eq(orders.code, code));
+      const notFound = "Pesanan tidak ditemukan. Periksa kode pesanan dan nomor WhatsApp yang dipakai saat checkout.";
+      if (!o)
+        throw new Error(notFound);
+      if (phoneKey(o.customerPhone) !== phoneKey(args.phone)) {
+        throw new Error(notFound);
+      }
+      const lines = await db.select().from(orderItems).where(eq(orderItems.orderId, o.id));
+      return {
+        order: {
+          code: o.code,
+          customerName: o.customerName,
+          outletName: o.outletName,
+          pickupTime: o.pickupTime,
+          paymentMethodName: o.paymentMethodName,
+          hasPaymentProof: o.paymentProofBlobKey !== null,
+          total: o.total,
+          status: o.status,
+          stockCheck: o.stockCheck,
+          stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+          statusUpdatedAt: o.statusUpdatedAt ? o.statusUpdatedAt.toISOString() : null,
+          createdAt: o.createdAt.toISOString(),
+          items: lines.map((l) => ({
+            itemName: l.itemName,
+            brandName: l.brandName,
+            variantName: l.variantName,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            isUnavailable: l.isUnavailable
+          }))
+        }
+      };
     }
   }),
   adminSaveSettings: defineAction({

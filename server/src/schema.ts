@@ -222,10 +222,20 @@ export const orders = sqliteTable("orders", {
   paymentMethodName: text("payment_method_name").notNull().default(""),
   total: integer("total").notNull(),
   status: text("status", {
-    enum: ["pending", "processing", "done", "cancelled"],
+    enum: ["pending", "processing", "ready", "done", "cancelled"],
   })
     .notNull()
     .default("pending"),
+  // Hasil cek ketersediaan oleh admin di aplikasi brand: unchecked (belum
+  // dicek), available (semua ada), partial (sebagian habis), unavailable
+  // (semua habis). Diisi lewat adminCheckOrderStock.
+  stockCheck: text("stock_check", {
+    enum: ["unchecked", "available", "partial", "unavailable"],
+  })
+    .notNull()
+    .default("unchecked"),
+  stockCheckedAt: integer("stock_checked_at", { mode: "timestamp_ms" }),
+  statusUpdatedAt: integer("status_updated_at", { mode: "timestamp_ms" }),
   note: text("note").notNull().default(""),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
@@ -248,6 +258,10 @@ export const orderItems = sqliteTable("order_items", {
   variantName: text("variant_name").notNull().default(""),
   // Terisi untuk baris paket bundling (itemId kosong pada baris itu).
   bundleId: integer("bundle_id").references(() => bundles.id),
+  // Ditandai admin saat cek stok: baris ini habis di outlet.
+  isUnavailable: integer("is_unavailable", { mode: "boolean" })
+    .notNull()
+    .default(false),
 });
 
 export const settings = sqliteTable("settings", {

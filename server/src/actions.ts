@@ -1603,19 +1603,39 @@ const orderShape = z.object({
   paymentProofUrl: z.string().nullable(),
   total: z.number(),
   status: z.string(),
+  stockCheck: z.string(),
+  stockCheckedAt: z.string().nullable(),
+  statusUpdatedAt: z.string().nullable(),
   note: z.string(),
   createdAt: z.string(),
   items: z.array(
     z.object({
+      id: z.number(),
       itemName: z.string(),
       brandName: z.string(),
       qty: z.number(),
       unitPrice: z.number(),
       originalPrice: z.number(),
       variantName: z.string(),
+      isUnavailable: z.boolean(),
     }),
   ),
 });
+
+const ORDER_STATUSES = [
+  "pending",
+  "processing",
+  "ready",
+  "done",
+  "cancelled",
+] as const;
+
+// Kunci pembanding nomor WA untuk lacak pesanan: 0812.., +62812.., 62812..
+// dan 812.. dianggap nomor yang sama.
+function phoneKey(raw: string): string {
+  const n = normalizePhone(raw);
+  return n.startsWith("8") ? `62${n}` : n;
+}
 
 const okResponse = z.object({ ok: z.literal(true) });
 
@@ -2654,17 +2674,24 @@ export const Actions = {
             : null,
           total: o.total,
           status: o.status,
+          stockCheck: o.stockCheck,
+          stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+          statusUpdatedAt: o.statusUpdatedAt
+            ? o.statusUpdatedAt.toISOString()
+            : null,
           note: o.note,
           createdAt: o.createdAt.toISOString(),
           items: allLines
             .filter((l) => l.orderId === o.id)
             .map((l) => ({
+              id: l.id,
               itemName: l.itemName,
               brandName: l.brandName,
               qty: l.qty,
               unitPrice: l.unitPrice,
               originalPrice: l.originalPrice,
               variantName: l.variantName,
+              isUnavailable: l.isUnavailable,
             })),
         })),
       );
@@ -2958,7 +2985,7 @@ export const Actions = {
           }))
           .sort((a, b) => b.revenue - a.revenue),
         byStatus: (
-          ["pending", "processing", "done", "cancelled"] as const
+          ORDER_STATUSES
         ).map((status) => ({
           status,
           count: allOrderRows.filter((o) => o.status === status).length,
@@ -3001,17 +3028,24 @@ export const Actions = {
             : null,
           total: o.total,
           status: o.status,
+          stockCheck: o.stockCheck,
+          stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+          statusUpdatedAt: o.statusUpdatedAt
+            ? o.statusUpdatedAt.toISOString()
+            : null,
           note: o.note,
           createdAt: o.createdAt.toISOString(),
           items: allLines
             .filter((l) => l.orderId === o.id)
             .map((l) => ({
+              id: l.id,
               itemName: l.itemName,
               brandName: l.brandName,
               qty: l.qty,
               unitPrice: l.unitPrice,
               originalPrice: l.originalPrice,
               variantName: l.variantName,
+              isUnavailable: l.isUnavailable,
             })),
         })),
       );
@@ -3816,21 +3850,198 @@ export const Actions = {
   }),
 
   adminUpdateOrderStatus: defineAction({
-    description: "Updates an order's status (pending/processing/done/cancelled) (admin).",
+    description:
+      "Updates an order's status (pending/processing/ready/done/cancelled) (admin).",
     request: z.object({
       token: z.string().min(1).max(200),
       orderId: z.number().int().positive(),
-      status: z.enum(["pending", "processing", "done", "cancelled"]),
+      status: z.enum(ORDER_STATUSES),
     }),
     response: okResponse,
     async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
       const db = await requireAdmin(ctx, args.token);
       await db
         .update(schema.orders)
-        .set({ status: args.status })
+        .set({ status: args.status, statusUpdatedAt: new Date() })
         .where(eq(schema.orders.id, args.orderId));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  adminCheckOrderStock: defineAction({
+    description:
+      "Records the admin's availability check for an order (admin checked the brand's own app): marks which order lines are sold out, sets the order's stock-check result, and optionally mirrors it to the catalog for that outlet (sold-out lines get stock 0 there; lines found available clear a stock-0 mark).",
+    request: z.object({
+      token: z.string().min(1).max(200),
+      orderId: z.number().int().positive(),
+      unavailableLineIds: z.array(z.number().int().positive()).max(200),
+      updateCatalog: z.boolean(),
+    }),
+    response: z.object({
+      ok: z.literal(true),
+      stockCheck: z.enum(["available", "partial", "unavailable"]),
+      catalogUpdated: z.number(),
+    }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      const [order] = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.id, args.orderId));
+      if (!order) throw new Error("Pesanan tidak ditemukan.");
+      const lines = await db
+        .select()
+        .from(schema.orderItems)
+        .where(eq(schema.orderItems.orderId, order.id));
+      if (lines.length === 0) throw new Error("Pesanan ini tidak punya item.");
+      const soldOut = new Set(
+        args.unavailableLineIds.filter((id) => lines.some((l) => l.id === id)),
+      );
+      for (const l of lines) {
+        await db
+          .update(schema.orderItems)
+          .set({ isUnavailable: soldOut.has(l.id) })
+          .where(eq(schema.orderItems.id, l.id));
+      }
+      const stockCheck =
+        soldOut.size === 0
+          ? ("available" as const)
+          : soldOut.size === lines.length
+            ? ("unavailable" as const)
+            : ("partial" as const);
+      await db
+        .update(schema.orders)
+        .set({ stockCheck, stockCheckedAt: new Date() })
+        .where(eq(schema.orders.id, order.id));
+
+      let catalogUpdated = 0;
+      if (args.updateCatalog && order.outletId !== null) {
+        const outletId = order.outletId;
+        // Baris paket bundling tidak punya itemId; hanya menu biasa.
+        const byItem = new Map<number, boolean>();
+        for (const l of lines) {
+          if (l.itemId === null) continue;
+          const out = soldOut.has(l.id);
+          byItem.set(l.itemId, (byItem.get(l.itemId) ?? false) || out);
+        }
+        for (const [itemId, isSoldOut] of byItem) {
+          const [existing] = await db
+            .select()
+            .from(schema.itemOutletPrices)
+            .where(
+              and(
+                eq(schema.itemOutletPrices.itemId, itemId),
+                eq(schema.itemOutletPrices.outletId, outletId),
+              ),
+            );
+          if (isSoldOut) {
+            if (existing) {
+              if (existing.stock !== 0) {
+                await db
+                  .update(schema.itemOutletPrices)
+                  .set({ stock: 0 })
+                  .where(eq(schema.itemOutletPrices.id, existing.id));
+                catalogUpdated += 1;
+              }
+            } else {
+              await db
+                .insert(schema.itemOutletPrices)
+                .values({ itemId, outletId, stock: 0, isAvailable: true });
+              catalogUpdated += 1;
+            }
+          } else if (existing && existing.stock === 0) {
+            // Ternyata ada lagi: kembalikan ke "tidak dilacak".
+            await db
+              .update(schema.itemOutletPrices)
+              .set({ stock: null })
+              .where(eq(schema.itemOutletPrices.id, existing.id));
+            catalogUpdated += 1;
+          }
+        }
+      }
+      ctx.invalidateQueries();
+      return { ok: true as const, stockCheck, catalogUpdated };
+    },
+  }),
+
+  trackOrder: defineAction({
+    description:
+      "Public order tracking: returns one order's status, stock-check result and lines when the order code and the WhatsApp number used at checkout both match. No login needed.",
+    request: z.object({
+      code: z.string().trim().min(4).max(20),
+      phone: z.string().trim().min(9).max(20),
+    }),
+    response: z.object({
+      order: z.object({
+        code: z.string(),
+        customerName: z.string(),
+        outletName: z.string(),
+        pickupTime: z.string(),
+        paymentMethodName: z.string(),
+        hasPaymentProof: z.boolean(),
+        total: z.number(),
+        status: z.string(),
+        stockCheck: z.string(),
+        stockCheckedAt: z.string().nullable(),
+        statusUpdatedAt: z.string().nullable(),
+        createdAt: z.string(),
+        items: z.array(
+          z.object({
+            itemName: z.string(),
+            brandName: z.string(),
+            variantName: z.string(),
+            qty: z.number(),
+            unitPrice: z.number(),
+            isUnavailable: z.boolean(),
+          }),
+        ),
+      }),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const code = args.code.trim().toUpperCase();
+      const [o] = await db
+        .select()
+        .from(schema.orders)
+        .where(eq(schema.orders.code, code));
+      // Pesan yang sama untuk kode salah atau nomor salah, supaya kode
+      // pesanan orang lain tidak bisa ditebak-tebak.
+      const notFound = "Pesanan tidak ditemukan. Periksa kode pesanan dan nomor WhatsApp yang dipakai saat checkout.";
+      if (!o) throw new Error(notFound);
+      if (phoneKey(o.customerPhone) !== phoneKey(args.phone)) {
+        throw new Error(notFound);
+      }
+      const lines = await db
+        .select()
+        .from(schema.orderItems)
+        .where(eq(schema.orderItems.orderId, o.id));
+      return {
+        order: {
+          code: o.code,
+          customerName: o.customerName,
+          outletName: o.outletName,
+          pickupTime: o.pickupTime,
+          paymentMethodName: o.paymentMethodName,
+          hasPaymentProof: o.paymentProofBlobKey !== null,
+          total: o.total,
+          status: o.status,
+          stockCheck: o.stockCheck,
+          stockCheckedAt: o.stockCheckedAt ? o.stockCheckedAt.toISOString() : null,
+          statusUpdatedAt: o.statusUpdatedAt
+            ? o.statusUpdatedAt.toISOString()
+            : null,
+          createdAt: o.createdAt.toISOString(),
+          items: lines.map((l) => ({
+            itemName: l.itemName,
+            brandName: l.brandName,
+            variantName: l.variantName,
+            qty: l.qty,
+            unitPrice: l.unitPrice,
+            isUnavailable: l.isUnavailable,
+          })),
+        },
+      };
     },
   }),
 
