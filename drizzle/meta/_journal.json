@@ -57,6 +57,13 @@
       "when": 1796800000000,
       "tag": "0008_add_order_stock_check_and_tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796810000000,
+      "tag": "0009_add_order_item_options_and_clear_seed_stock",
+      "breakpoints": true
     }
   ]
 }

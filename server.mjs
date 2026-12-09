@@ -57,9 +57,17 @@ const DRIZZLE_DIR = path.join(ROOT, "drizzle");
 // ---------------------------------------------------------------------------
 
 const PORT = Number(process.env.PORT || 3000);
-const STORAGE_DIR = path.resolve(
+// Preview pull request Hostinger (domain *.hostingersite.com) mewarisi env
+// situs utama, termasuk STORAGE_DIR, sehingga tanpa ini preview menulis ke
+// database live. Bila folder aplikasi berada di domain *.hostingersite.com,
+// data disimpan di subfolder previews/<domain> yang terpisah.
+const PREVIEW_DOMAIN = /\/domains\/([^/]+\.hostingersite\.com)(\/|$)/.exec(ROOT)?.[1] ?? null;
+const BASE_STORAGE_DIR = path.resolve(
   process.env.STORAGE_DIR || path.join(ROOT, "data"),
 );
+const STORAGE_DIR = PREVIEW_DOMAIN
+  ? path.join(BASE_STORAGE_DIR, "previews", PREVIEW_DOMAIN)
+  : BASE_STORAGE_DIR;
 const DB_PATH = path.join(STORAGE_DIR, "app.db");
 const BLOBS_DIR = path.join(STORAGE_DIR, "blobs");
 const BLOB_INDEX_PATH = path.join(BLOBS_DIR, "index.sqlite");
@@ -502,6 +510,7 @@ const server = http.createServer(async (req, res) => {
         node: process.version,
         env: NODE_ENV,
         storageDir: STORAGE_DIR,
+        preview: PREVIEW_DOMAIN !== null,
       });
     }
     if (pathname === "/actions" || pathname === "./actions") {
