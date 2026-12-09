@@ -7,7 +7,7 @@
 | Admin cek stok | 2026-12-09 | done | — | Pengganti stok live: admin cek di aplikasi brand, tandai Ada/Habis per menu, katalog outlet ikut diperbarui, pesan WA disiapkan. Status baru "Siap Diambil". |
 | S05 kustomisasi gula/es/topping | 2026-12-09 | done | — | Topping: admin isi per brand (nama + harga) di menu Topping; pelanggan centang di kartu minuman, harga ditambahkan di server. |
 | S05 gula/es (awal) | 2026-12-09 | done | — | Pilihan Gula (Normal/Less/Tanpa) dan Es (Normal/Less/Tanpa, hanya varian Ice) di kartu menu; tersimpan per baris pesanan, tampil di checkout, WA, admin, dan lacak. |
-| S03 outlet terdekat | 2026-12-09 | done | Titik lokasi outlet masih harus diisi admin | Tombol "Outlet terdekat" memakai lokasi HP (tidak dikirim ke server), memilih outlet terdekat yang buka dan menampilkan jarak. Admin isi titik dari link Google Maps, "Pakai lokasi saya sekarang", atau tempel banyak sekaligus. Direktori outlet resmi tidak memuat koordinat. |
+| S03 outlet terdekat | 2026-12-09 | done | — | Tombol "Outlet terdekat" memakai lokasi HP (tidak dikirim ke server), memilih outlet terdekat yang buka dan menampilkan jarak. Tanpa titik outlet pun jalan: kota pelanggan dibaca dari lokasi HP lewat OpenStreetMap (Nominatim, dari browser pelanggan) lalu outlet di kota itu ditampilkan; tombol "Cari di Google Maps" membuka peta pelanggan untuk mencari outlet brand di sekitarnya; tiap outlet punya link "Lihat lokasi di Maps". Titik outlet dari admin (link Google Maps / tempel banyak) membuat pilihan lebih tepat (≤ 15 km dipilih langsung). |
 
 Catatan data: angka stok contoh dari seed lama dan tanda "tidak dijual" acak sudah dihapus (migrasi 0009). Status habis sekarang hanya dari cek stok admin.
 

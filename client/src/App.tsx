@@ -139,6 +139,94 @@ function outletDistance(
   if (!from || o.latitude === null || o.longitude === null) return null;
   return distanceKm(from, { lat: o.latitude, lng: o.longitude });
 }
+// Nama kota/kabupaten dinormalkan untuk dicocokkan: "Kota Bekasi",
+// "Bekasi Kota" dan "Bekasi" sama-sama jadi "bekasi"; "Kabupaten Bogor"
+// jadi "bogor".
+export function normCity(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[.,]/g, " ")
+    .replace(/\b(kota administrasi|kota adm|kabupaten|kab|kota|city|regency)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+// Mencocokkan nama-nama wilayah dari peta dengan daftar kota outlet.
+// Yang lebih spesifik (kota, lalu kabupaten, lalu provinsi) diutamakan.
+function cityKind(raw: string): "kota" | "kab" | "none" {
+  const t = raw.toLowerCase();
+  if (/\bkota\b|\bcity\b/.test(t)) return "kota";
+  if (/\bkabupaten\b|\bkab\b|\bregency\b/.test(t)) return "kab";
+  return "none";
+}
+export function matchOutletCity(
+  placeNames: string[],
+  outletCities: string[],
+): string | null {
+  for (const name of placeNames) {
+    const base = normCity(name);
+    if (!base) continue;
+    const same = outletCities.filter((c) => normCity(c) === base);
+    if (same.length === 0) continue;
+    // "Kabupaten Bekasi" -> "Bekasi" (bukan "Bekasi Kota"), dan sebaliknya.
+    const kind = cityKind(name);
+    const order =
+      kind === "kab"
+        ? (["kab", "none", "kota"] as const)
+        : (["kota", "none", "kab"] as const);
+    for (const k of order) {
+      const hit = same.find((c) => cityKind(c) === k);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+type ReverseGeo = { label: string; names: string[] };
+const reverseGeoCache = new Map<string, ReverseGeo>();
+// Nama wilayah dari titik lokasi lewat OpenStreetMap (Nominatim). Dipanggil
+// sekali per tombol, dari browser pelanggan sendiri.
+async function reverseGeocode(lat: number, lng: number): Promise<ReverseGeo> {
+  const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
+  const cached = reverseGeoCache.get(key);
+  if (cached) return cached;
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&accept-language=id&lat=${lat}&lon=${lng}`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error(`reverse ${res.status}`);
+  const body = (await res.json()) as {
+    address?: Record<string, string | undefined>;
+  };
+  const a = body.address ?? {};
+  const names = [
+    a.city,
+    a.town,
+    a.municipality,
+    a.city_district,
+    a.county,
+    a.state_district,
+    a.state,
+  ].filter((x): x is string => typeof x === "string" && x.length > 0);
+  const out = { label: names[0] ?? "", names };
+  reverseGeoCache.set(key, out);
+  return out;
+}
+// Link Google Maps resmi (Maps URLs): membuka peta di HP pelanggan dan
+// mencari outlet brand di sekitar lokasinya.
+export function mapsSearchUrl(
+  query: string,
+  near: { lat: number; lng: number } | null,
+): string {
+  const q = encodeURIComponent(query);
+  return near
+    ? `https://www.google.com/maps/search/${q}/@${near.lat.toFixed(5)},${near.lng.toFixed(5)},14z`
+    : `https://www.google.com/maps/search/?api=1&query=${q}`;
+}
+export function outletMapsUrl(
+  brandName: string,
+  o: { name: string; city: string; latitude: number | null; longitude: number | null },
+): string {
+  return o.latitude !== null && o.longitude !== null
+    ? `https://www.google.com/maps/search/?api=1&query=${o.latitude},${o.longitude}`
+    : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${brandName} ${o.name} ${o.city}`.trim())}`;
+}
 export function bundleCartKey(bundleId: number): string {
   return `b:${bundleId}`;
 }
@@ -580,9 +668,7 @@ export function App() {
           (outletDistance(b, userLoc) ?? Infinity),
       )
     : outletsInCity;
-  const brandLocatedCount = brandOutlets.filter(
-    (o) => o.latitude !== null && o.longitude !== null,
-  ).length;
+
   const activeOutlet: Outlet | null =
     brandOutlets.find((o) => o.id === outletSel[activeBrand?.id ?? -1]) ??
     brandOutlets[0] ??
@@ -732,31 +818,53 @@ export function App() {
     if (first) selectOutlet(first.id);
   }
 
-  function pickNearest(from: { lat: number; lng: number }) {
+  // Outlet yang titik lokasinya diisi admin dan cukup dekat (≤ 15 km)
+  // dipilih langsung; selain itu kota pelanggan dicari dari peta.
+  async function locateNearest(from: { lat: number; lng: number }) {
+    if (!activeBrand) return;
     const ranked = brandOutlets
       .map((o) => ({ o, km: outletDistance(o, from) }))
-      .filter((x): x is { o: Outlet; km: number } => x.km !== null)
+      .filter((x): x is { o: Outlet; km: number } => x.km !== null && x.km <= 15)
       .sort((a, b) => a.km - b.km);
-    // Utamakan outlet yang sedang buka; kalau semua tutup, tetap yang terdekat.
     const best = ranked.find((x) => outletOpenNow(x.o)) ?? ranked[0];
-    if (!best) return;
-    setCityFilter(best.o.city);
-    selectOutlet(best.o.id);
-    setNearestNote(
-      `Outlet terdekat: ${best.o.name} (±${formatKm(best.km)})${outletOpenNow(best.o) ? "" : " · sedang tutup"}`,
-    );
+    if (best) {
+      setCityFilter(best.o.city);
+      selectOutlet(best.o.id);
+      setNearestNote(
+        `Outlet terdekat: ${best.o.name} (±${formatKm(best.km)})${outletOpenNow(best.o) ? "" : " · sedang tutup"}`,
+      );
+      return;
+    }
+    setLocating(true);
+    try {
+      const geo = await reverseGeocode(from.lat, from.lng);
+      const city = matchOutletCity(geo.names, brandCities);
+      if (city) {
+        setCityFilter(city);
+        const inCity = brandOutlets.filter((o) => o.city === city);
+        const first = inCity.find((o) => outletOpenNow(o)) ?? inCity[0];
+        if (first) selectOutlet(first.id);
+        setNearestNote(
+          `Lokasi Anda: ${geo.label || city}. Ada ${inCity.length} outlet ${activeBrand.name} di ${city}. Cek yang paling dekat lewat Google Maps, lalu pilih outletnya di bawah. (Nama wilayah: © OpenStreetMap)`,
+        );
+      } else {
+        setNearestNote(
+          `Belum ada outlet ${activeBrand.name} di daftar untuk ${geo.label || "kota Anda"}. Cek lewat Google Maps, atau pilih kota lain. (Nama wilayah: © OpenStreetMap)`,
+        );
+      }
+    } catch {
+      setNearestNote(
+        "Nama kota dari lokasi Anda belum terbaca. Cek lewat Google Maps, atau pilih kota secara manual.",
+      );
+    } finally {
+      setLocating(false);
+    }
   }
 
   function findNearestOutlet() {
     if (!activeBrand) return;
-    if (brandLocatedCount === 0) {
-      setNearestNote(
-        `Lokasi outlet ${activeBrand.name} belum diisi admin. Pilih kota secara manual dulu ya.`,
-      );
-      return;
-    }
     if (userLoc) {
-      pickNearest(userLoc);
+      void locateNearest(userLoc);
       return;
     }
     if (!("geolocation" in navigator)) {
@@ -770,7 +878,7 @@ export function App() {
         setLocating(false);
         const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         setUserLoc(here);
-        pickNearest(here);
+        void locateNearest(here);
       },
       (err) => {
         setLocating(false);
@@ -1081,10 +1189,19 @@ export function App() {
                         <LocateFixed size={15} aria-hidden />
                         {locating ? "Mencari lokasi…" : "Outlet terdekat"}
                       </button>
+                      <a
+                        href={mapsSearchUrl(activeBrand?.name ?? "", userLoc)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold shadow-sm ring-1 ring-[var(--border)]"
+                      >
+                        <MapPin size={15} aria-hidden />
+                        Cari di Google Maps
+                      </a>
                       {nearestNote && (
                         <span
                           role="status"
-                          className="text-xs font-medium text-[var(--dim)]"
+                          className="basis-full text-xs font-medium text-[var(--dim)]"
                         >
                           {nearestNote}
                         </span>
@@ -1174,7 +1291,15 @@ export function App() {
                         />
                         Harga untuk outlet {activeOutlet.name}
                         {activeOutlet.city ? ` · ${activeOutlet.city}` : ""} ·
-                        Buka sampai {activeOutlet.closeTime}
+                        Buka sampai {activeOutlet.closeTime} ·{" "}
+                        <a
+                          href={outletMapsUrl(activeBrand?.name ?? "", activeOutlet)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold underline"
+                        >
+                          Lihat lokasi di Maps
+                        </a>
                       </p>
                     ) : (
                       <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
@@ -1827,7 +1952,7 @@ function ItemCard({
               {/* Harga asli (dicoret) di kiri, harga jual di kanan,
                   selalu berdampingan dalam satu baris. */}
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                {showOriginalPrice && originalPrice > 0 && (
+                {showOriginalPrice && originalPrice > salePrice && (
                   <span className="price-num text-sm font-semibold text-[var(--dim)] line-through">
                     {rp(originalPrice)}
                   </span>
