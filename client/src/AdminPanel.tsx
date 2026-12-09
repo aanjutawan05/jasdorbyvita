@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   ChevronRight,
   Coffee,
+  CupSoda,
   Image as ImageIcon,
   LayoutDashboard,
   LogOut,
@@ -46,6 +47,7 @@ type Item = AdminData["items"][number];
 type Variant = AdminData["variants"][number];
 type Bundle = AdminData["bundles"][number];
 type Outlet = AdminData["outlets"][number];
+type Topping = AdminData["toppings"][number];
 type Override = AdminData["overrides"][number];
 type CityPrice = AdminData["cityPrices"][number];
 type Payment = AdminData["payments"][number];
@@ -57,6 +59,7 @@ type Section =
   | "dashboard"
   | "pesanan"
   | "menu"
+  | "topping"
   | "hargakota"
   | "bundling"
   | "outlet"
@@ -69,6 +72,7 @@ const SECTION_IDS: Section[] = [
   "dashboard",
   "pesanan",
   "menu",
+  "topping",
   "hargakota",
   "bundling",
   "outlet",
@@ -439,6 +443,7 @@ function AdminMain({
     { id: "dashboard", label: "Dashboard", desc: "Ringkasan & grafik penjualan", icon: LayoutDashboard },
     { id: "pesanan", label: "Pesanan", desc: "Kelola pesanan yang masuk", icon: ReceiptText },
     { id: "menu", label: "Menu & Harga", desc: "Harga, foto & varian menu", icon: Coffee },
+    { id: "topping", label: "Topping", desc: "Topping minuman & harganya", icon: CupSoda },
     { id: "hargakota", label: "Harga per Kota", desc: "Harga khusus tiap kota", icon: MapPinned },
     { id: "bundling", label: "Bundling", desc: "Paket bundling hemat", icon: Package },
     { id: "outlet", label: "Outlet & Stok", desc: "Outlet, jam buka & stok", icon: Store },
@@ -575,6 +580,13 @@ function AdminMain({
           brands={data.data.brands}
           items={data.data.items}
           variants={data.data.variants}
+        />
+      )}
+      {data.data && activeSection === "topping" && (
+        <ToppingSection
+          token={token}
+          brands={data.data.brands}
+          toppings={data.data.toppings}
         />
       )}
       {data.data && activeSection === "hargakota" && (
@@ -3011,6 +3023,14 @@ function OutletSection({
             />
           )}
 
+          <OutletLocationImport
+            key={`loc-import-${active.id}`}
+            token={token}
+            brandName={active.name}
+            outlets={brandOutlets}
+            onSaved={notifySaved}
+          />
+
           {brandCities.length > 1 && (
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <label
@@ -3074,7 +3094,10 @@ function OutletSection({
                       {
                         overrides.filter((ov) => ov.outletId === o.id).length
                       }{" "}
-                      menu diatur khusus
+                      menu diatur khusus ·{" "}
+                      {o.latitude !== null && o.longitude !== null
+                        ? "Lokasi terisi"
+                        : "Lokasi belum diisi"}
                     </p>
                   </div>
                   <button
@@ -3176,6 +3199,424 @@ function OutletSection({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Lokasi outlet dari link Google Maps / koordinat
+
+type ParsedLocation =
+  | { kind: "ok"; lat: number; lng: number }
+  | { kind: "empty" }
+  | { kind: "short" }
+  | { kind: "invalid" };
+
+// Membaca titik lintang/bujur dari link Google Maps (pin tempat "!3d..!4d",
+// "?q=lat,lng", "@lat,lng") atau dari teks "lat, lng".
+export function parseMapLocation(raw: string): ParsedLocation {
+  const text = raw.trim();
+  if (!text) return { kind: "empty" };
+  let decoded = text;
+  try {
+    decoded = decodeURIComponent(text);
+  } catch {
+    // biarkan teks apa adanya
+  }
+  const num = "(-?\\d{1,3}(?:\\.\\d+)?)";
+  const patterns = [
+    new RegExp(`!3d${num}!4d${num}`),
+    new RegExp(`[?&](?:q|query|ll|center|destination|daddr)=(?:loc:)?${num}\\s*,\\s*${num}`),
+    new RegExp(`@${num},${num}`),
+    new RegExp(`^${num}\\s*[,;\\s]\\s*${num}$`),
+  ];
+  for (const re of patterns) {
+    const m = re.exec(decoded);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180 &&
+      !(lat === 0 && lng === 0)
+    ) {
+      return { kind: "ok", lat, lng };
+    }
+  }
+  if (/goo\.gl\/|maps\.app\.goo\.gl/i.test(text)) return { kind: "short" };
+  return { kind: "invalid" };
+}
+
+function locationErrorText(kind: "short" | "invalid"): string {
+  return kind === "short"
+    ? "Link pendek (maps.app.goo.gl) tidak memuat koordinat. Buka link itu dulu, lalu salin link panjang dari kolom alamat browser."
+    : "Lokasi tidak terbaca. Tempel link Google Maps yang berisi angka koordinat, atau tulis seperti -6.2088, 106.8456.";
+}
+
+function normName(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function OutletLocationImport({
+  token,
+  brandName,
+  outlets,
+  onSaved,
+}: {
+  token: string;
+  brandName: string;
+  outlets: Outlet[];
+  onSaved: (message: string) => void;
+}) {
+  const refresh = useAdminRefresh();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+  const located = outlets.filter(
+    (o) => o.latitude !== null && o.longitude !== null,
+  ).length;
+  const byName = useMemo(() => {
+    const m = new Map<string, Outlet[]>();
+    for (const o of outlets) {
+      const k = normName(o.name);
+      m.set(k, [...(m.get(k) ?? []), o]);
+    }
+    return m;
+  }, [outlets]);
+  const rows = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line) => {
+      // Pemisah nama & lokasi: Tab, "|", atau ";" (lihat petunjuk).
+      const m = /^(.+?)\s*(?:\t|\||;)\s*(.+)$/.exec(line);
+      if (!m) return { line, status: "format" as const };
+      const name = m[1]!;
+      const loc = parseMapLocation(m[2]!);
+      const matches = byName.get(normName(name)) ?? [];
+      if (matches.length === 0) return { line, name, status: "unknown" as const };
+      if (matches.length > 1) return { line, name, status: "ambiguous" as const };
+      if (loc.kind !== "ok") return { line, name, status: "badloc" as const };
+      return {
+        line,
+        name,
+        status: "ok" as const,
+        outletId: matches[0]!.id,
+        lat: loc.lat,
+        lng: loc.lng,
+      };
+    });
+  const okRows = rows.flatMap((r) => (r.status === "ok" ? [r] : []));
+  const badRows = rows.filter((r) => r.status !== "ok");
+  const save = useMutation({
+    mutationFn: async () =>
+      await api.adminSetOutletLocations({
+        token,
+        entries: okRows.map((r) => ({
+          outletId: r.outletId,
+          latitude: r.lat,
+          longitude: r.lng,
+        })),
+      }),
+    onSuccess: (res) => {
+      refresh();
+      setText("");
+      setOpen(false);
+      onSaved(`Lokasi ${res.updated} outlet ${brandName} tersimpan.`);
+    },
+    onError: (e) =>
+      setError(e instanceof Error ? e.message : "Gagal menyimpan lokasi."),
+  });
+  const reason = {
+    format: "format baris salah",
+    unknown: "nama outlet tidak ditemukan",
+    ambiguous: "ada lebih dari satu outlet dengan nama ini",
+    badloc: "lokasi tidak terbaca",
+  } as const;
+  return (
+    <div className="mt-3 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm">
+          <span className="font-semibold">Lokasi outlet:</span> {located} dari{" "}
+          {outlets.length} outlet {brandName} sudah punya lokasi untuk fitur
+          "Outlet terdekat".
+        </p>
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="rounded-full border border-[var(--border)] px-4 py-1.5 text-sm font-semibold"
+        >
+          {open ? "Tutup" : "Isi banyak lokasi sekaligus"}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-3">
+          <label htmlFor="outlet-location-import" className="text-sm font-semibold">
+            Satu outlet per baris: nama outlet, lalu | atau ; atau Tab, lalu
+            link Google Maps / koordinat
+          </label>
+          <textarea
+            id="outlet-location-import"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={6}
+            placeholder={`${outlets[0]?.name ?? "Nama Outlet"} | https://www.google.com/maps/place/.../@-6.20,106.84,17z\n${outlets[1]?.name ?? "Nama Outlet 2"} ; -6.2088, 106.8456`}
+            className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 font-mono text-xs"
+          />
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            Nama harus sama dengan nama outlet di daftar bawah (huruf besar/kecil
+            tidak masalah). Bisa disalin dari Google Sheets: kolom A nama, kolom B
+            link.
+          </p>
+          {rows.length > 0 && (
+            <div className="mt-2 text-sm" role="status">
+              <p className="font-semibold">
+                {okRows.length} baris siap disimpan
+                {badRows.length > 0 ? `, ${badRows.length} baris dilewati` : ""}.
+              </p>
+              {badRows.length > 0 && (
+                <ul className="mt-1 max-h-40 list-disc overflow-y-auto pl-5 text-xs text-red-600">
+                  {badRows.slice(0, 50).map((r, i) => (
+                    <li key={i}>
+                      {"name" in r && r.name ? r.name : r.line}: {reason[r.status]}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="mt-2 text-sm font-medium text-red-600">
+              {error}
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={okRows.length === 0 || save.isPending}
+            onClick={() => {
+              setError("");
+              save.mutate();
+            }}
+            className="mt-2 rounded-full bg-[var(--text)] px-5 py-2.5 text-sm font-bold text-[var(--bg)] disabled:opacity-50"
+          >
+            {save.isPending ? "Menyimpan…" : `Simpan ${okRows.length} lokasi`}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Topping per brand
+
+function ToppingSection({
+  token,
+  brands,
+  toppings,
+}: {
+  token: string;
+  brands: Brand[];
+  toppings: Topping[];
+}) {
+  const [brandId, setBrandId] = useState<number | null>(brands[0]?.id ?? null);
+  const active = brands.find((b) => b.id === brandId) ?? brands[0] ?? null;
+  const list = active ? toppings.filter((t) => t.brandId === active.id) : [];
+  const [msg, setMsg] = useState("");
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Pilih brand untuk topping">
+        {brands.map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            onClick={() => {
+              setBrandId(b.id);
+              setMsg("");
+            }}
+            aria-pressed={active?.id === b.id}
+            className="rounded-full px-4 py-2 text-sm font-semibold text-white"
+            style={{
+              backgroundColor: b.accentColor,
+              opacity: active?.id === b.id ? 1 : 0.45,
+            }}
+          >
+            {b.name}
+          </button>
+        ))}
+      </div>
+      {active && (
+        <>
+          <h3 className="font-display mt-4 text-lg font-bold">
+            Topping {active.name}
+          </h3>
+          <p className="mt-1 text-xs text-[var(--dim)]">
+            Topping tampil sebagai pilihan di kartu menu minuman {active.name}.
+            Harganya ditambahkan ke harga minuman. Isi sesuai topping dan harga
+            yang benar-benar tersedia di aplikasi brand.
+          </p>
+          {msg && (
+            <p
+              role="status"
+              className="mt-3 rounded-xl bg-[#1faa55] px-4 py-2.5 text-sm font-semibold text-white"
+            >
+              ✓ {msg}
+            </p>
+          )}
+          <ul className="mt-3 divide-y divide-[var(--border)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--surface)]">
+            {list.map((t) => (
+              <li key={t.id} className="px-4 py-3">
+                <ToppingRow
+                  token={token}
+                  brandId={active.id}
+                  topping={t}
+                  onSaved={setMsg}
+                />
+              </li>
+            ))}
+            <li className="px-4 py-3">
+              <ToppingRow
+                key={`new-${active.id}-${list.length}`}
+                token={token}
+                brandId={active.id}
+                topping={null}
+                onSaved={setMsg}
+              />
+            </li>
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ToppingRow({
+  token,
+  brandId,
+  topping,
+  onSaved,
+}: {
+  token: string;
+  brandId: number;
+  topping: Topping | null;
+  onSaved: (message: string) => void;
+}) {
+  const refresh = useAdminRefresh();
+  const [name, setName] = useState(topping?.name ?? "");
+  const [price, setPrice] = useState(topping ? String(topping.price) : "");
+  const [isAvailable, setIsAvailable] = useState(topping?.isAvailable ?? true);
+  const [error, setError] = useState("");
+  const idSuffix = topping?.id ?? `new-${brandId}`;
+  const save = useMutation({
+    mutationFn: async () =>
+      await api.adminSaveTopping({
+        token,
+        id: topping?.id,
+        brandId,
+        name: name.trim(),
+        price: Math.trunc(Number(price) || 0),
+        isAvailable,
+      }),
+    onSuccess: () => {
+      refresh();
+      onSaved(`Topping "${name.trim()}" tersimpan.`);
+      if (!topping) {
+        setName("");
+        setPrice("");
+      }
+    },
+    onError: (e) =>
+      setError(e instanceof Error ? e.message : "Gagal menyimpan topping."),
+  });
+  const del = useMutation({
+    mutationFn: async () =>
+      await api.adminDeleteTopping({ token, toppingId: topping!.id }),
+    onSuccess: () => {
+      refresh();
+      onSaved(`Topping "${topping?.name ?? ""}" dihapus.`);
+    },
+    onError: (e) =>
+      setError(e instanceof Error ? e.message : "Gagal menghapus topping."),
+  });
+  const inputCls =
+    "mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2";
+  return (
+    <form
+      aria-label={topping ? `Ubah topping ${topping.name}` : "Tambah topping baru"}
+      onSubmit={(e) => {
+        e.preventDefault();
+        setError("");
+        if (name.trim().length < 2) return setError("Nama topping minimal 2 karakter.");
+        const n = Number(price);
+        if (price.trim() === "" || !Number.isFinite(n) || n < 0 || n > 100000)
+          return setError("Harga topping 0 sampai 100.000.");
+        save.mutate();
+      }}
+    >
+      {!topping && <p className="text-sm font-semibold">+ Tambah topping</p>}
+      <div className="grid grid-cols-[1fr_8rem] gap-2">
+        <div>
+          <label htmlFor={`topping-name-${idSuffix}`} className="text-xs font-semibold">
+            Nama
+          </label>
+          <input
+            id={`topping-name-${idSuffix}`}
+            {...FIELDS.adminSaveTopping.name}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="cth. Boba"
+            className={inputCls}
+          />
+        </div>
+        <div>
+          <label htmlFor={`topping-price-${idSuffix}`} className="text-xs font-semibold">
+            Harga (Rp)
+          </label>
+          <input
+            id={`topping-price-${idSuffix}`}
+            {...FIELDS.adminSaveTopping.price}
+            type="number"
+            inputMode="numeric"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            placeholder="5000"
+            className={inputCls}
+          />
+        </div>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={isAvailable}
+            onChange={(e) => setIsAvailable(e.target.checked)}
+            className="h-5 w-5"
+          />
+          Tersedia
+        </label>
+        <button
+          type="submit"
+          disabled={save.isPending}
+          className="rounded-full bg-[var(--text)] px-4 py-1.5 text-sm font-bold text-[var(--bg)] disabled:opacity-60"
+        >
+          {save.isPending ? "Menyimpan…" : topping ? "Simpan" : "Tambah"}
+        </button>
+        {topping && (
+          <button
+            type="button"
+            disabled={del.isPending}
+            onClick={() => del.mutate()}
+            aria-label={`Hapus topping ${topping.name}`}
+            className="rounded-full border border-[var(--border)] px-4 py-1.5 text-sm font-semibold text-red-600"
+          >
+            Hapus
+          </button>
+        )}
+      </div>
+      {error && <p role="alert" className="mt-1 text-sm font-medium text-red-600">{error}</p>}
+    </form>
+  );
+}
+
 function OutletForm({
   token,
   brandId,
@@ -3200,8 +3641,15 @@ function OutletForm({
   const [priceAdjustPercent, setPriceAdjustPercent] = useState(
     outlet?.priceAdjustPercent ?? 0,
   );
+  const [locationText, setLocationText] = useState(
+    outlet && outlet.latitude !== null && outlet.longitude !== null
+      ? `${outlet.latitude}, ${outlet.longitude}`
+      : "",
+  );
+  const [locating, setLocating] = useState(false);
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const parsedLocation = parseMapLocation(locationText);
 
   useEffect(() => {
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -3220,6 +3668,8 @@ function OutletForm({
         closeTime,
         isOpen,
         priceAdjustPercent,
+        latitude: parsedLocation.kind === "ok" ? parsedLocation.lat : null,
+        longitude: parsedLocation.kind === "ok" ? parsedLocation.lng : null,
       }),
     onSuccess: () => {
       refresh();
@@ -3254,6 +3704,8 @@ function OutletForm({
         if (name.trim().length < 2) return setError("Nama outlet minimal 2 karakter.");
         if (!/^\d{2}:\d{2}$/.test(openTime) || !/^\d{2}:\d{2}$/.test(closeTime))
           return setError("Jam buka dan jam tutup wajib diisi.");
+        if (parsedLocation.kind !== "ok" && parsedLocation.kind !== "empty")
+          return setError(locationErrorText(parsedLocation.kind));
         save.mutate();
       }}
     >
@@ -3336,6 +3788,68 @@ function OutletForm({
           Berlaku ke semua harga di outlet ini yang tidak diatur khusus per
           menu. Contoh: 10 = semua harga 10% lebih mahal dari harga dasar
           katalog, -5 = 5% lebih murah, 0 = sama persis.
+        </p>
+      </div>
+      <div className="mt-3">
+        <label htmlFor={`outlet-location-${idSuffix}`} className="text-sm font-semibold">
+          Lokasi di peta (untuk fitur "Outlet terdekat")
+        </label>
+        <input
+          id={`outlet-location-${idSuffix}`}
+          value={locationText}
+          onChange={(e) => setLocationText(e.target.value)}
+          placeholder="Tempel link Google Maps, atau -6.2088, 106.8456"
+          className={inputCls}
+        />
+        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            disabled={locating}
+            onClick={() => {
+              if (!("geolocation" in navigator)) {
+                setError("Browser ini tidak bisa membaca lokasi.");
+                return;
+              }
+              setLocating(true);
+              navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                  setLocating(false);
+                  setLocationText(
+                    `${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`,
+                  );
+                },
+                () => {
+                  setLocating(false);
+                  setError("Lokasi HP belum terbaca. Izinkan akses lokasi lalu coba lagi.");
+                },
+                { enableHighAccuracy: true, timeout: 15000 },
+              );
+            }}
+            className="rounded-full border border-[var(--border)] px-3 py-1 font-semibold disabled:opacity-60"
+          >
+            {locating ? "Membaca lokasi…" : "Pakai lokasi saya sekarang"}
+          </button>
+          {parsedLocation.kind === "ok" ? (
+            <a
+              href={`https://www.google.com/maps?q=${parsedLocation.lat},${parsedLocation.lng}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold underline"
+            >
+              Cek titik {parsedLocation.lat.toFixed(5)}, {parsedLocation.lng.toFixed(5)} di Google Maps
+            </a>
+          ) : parsedLocation.kind === "empty" ? (
+            <span className="text-[var(--dim)]">Belum diisi</span>
+          ) : (
+            <span className="font-medium text-red-600">
+              {locationErrorText(parsedLocation.kind)}
+            </span>
+          )}
+        </div>
+        <p className="mt-1 text-xs text-[var(--dim)]">
+          Buka outlet di Google Maps, salin link dari kolom alamat browser
+          (yang berisi angka koordinat), lalu tempel di sini. Atau tekan
+          "Pakai lokasi saya sekarang" saat Anda berada di outlet.
         </p>
       </div>
       <label className="mt-3 flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">

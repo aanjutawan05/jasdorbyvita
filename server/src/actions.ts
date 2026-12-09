@@ -1532,7 +1532,35 @@ const outletShape = z.object({
   // Dihitung live saat respons dibuat: saklar manual admin DAN jam
   // operasional (Asia/Jakarta) pada menit ini juga.
   isOpenNow: z.boolean(),
+  // Titik lokasi outlet dari admin; null = belum diisi.
+  latitude: z.number().nullable(),
+  longitude: z.number().nullable(),
 });
+
+const toppingShape = z.object({
+  id: z.number(),
+  brandId: z.number(),
+  name: z.string(),
+  price: z.number(),
+  isAvailable: z.boolean(),
+});
+
+function toTopping(t: typeof schema.toppings.$inferSelect) {
+  return {
+    id: t.id,
+    brandId: t.brandId,
+    name: t.name,
+    price: t.price,
+    isAvailable: t.isAvailable,
+  };
+}
+
+async function loadToppings(db: ReturnType<Ctx["db"]>) {
+  return db
+    .select()
+    .from(schema.toppings)
+    .orderBy(asc(schema.toppings.sortOrder), asc(schema.toppings.id));
+}
 
 const variantShape = z.object({
   id: z.number(),
@@ -1626,6 +1654,20 @@ function drinkOptionsText(sugar?: DrinkLevel, ice?: DrinkLevel): string {
   if (ice === "less") parts.push("Less ice");
   if (ice === "none") parts.push("Tanpa es");
   return parts.join(", ");
+}
+
+// Lokasi outlet: keduanya diisi atau keduanya kosong.
+function locationValues(
+  latitude: number | null | undefined,
+  longitude: number | null | undefined,
+): { latitude: number | null; longitude: number | null } {
+  if (latitude == null && longitude == null) {
+    return { latitude: null, longitude: null };
+  }
+  if (latitude == null || longitude == null) {
+    throw new Error("Lokasi outlet harus berisi garis lintang dan bujur.");
+  }
+  return { latitude, longitude };
 }
 
 const ORDER_STATUSES = [
@@ -1971,6 +2013,7 @@ export const Actions = {
       variants: z.array(variantShape),
       bundles: z.array(bundleShape),
       outlets: z.array(outletShape),
+      toppings: z.array(toppingShape),
       overrides: z.array(overrideShape),
       cityPrices: z.array(cityPriceShape),
       priceSyncNote: z.string(),
@@ -2073,7 +2116,12 @@ export const Actions = {
             isOpen: o.isOpen,
             priceAdjustPercent: o.priceAdjustPercent,
             isOpenNow: isOutletOpenNow(o),
+            latitude: o.latitude,
+            longitude: o.longitude,
           })),
+        toppings: (await loadToppings(db))
+          .filter((t) => t.isAvailable)
+          .map(toTopping),
         overrides: overrideRows.map((o) => ({
           itemId: o.itemId,
           outletId: o.outletId,
@@ -2272,6 +2320,7 @@ export const Actions = {
             qty: z.number().int().min(1).max(50),
             sugar: z.enum(DRINK_LEVELS).optional(),
             ice: z.enum(DRINK_LEVELS).optional(),
+            toppingIds: z.array(z.number().int().positive()).max(5).optional(),
           }),
         )
         .min(1)
@@ -2342,6 +2391,9 @@ export const Actions = {
       }> = [];
       // Peta "dijual di outlet ini" untuk validasi isi paket bundling.
       const outletSold = new Map<number, boolean>();
+      const toppingById = new Map(
+        (await loadToppings(db)).map((t) => [t.id, t]),
+      );
       if (outlet) {
         const allOv = await db
           .select()
@@ -2532,6 +2584,19 @@ export const Actions = {
         }
         unitPrice += variantDelta;
         originalPrice += variantDelta;
+        // Topping: harga dari admin ditambahkan ke harga satuan minuman.
+        const toppingNames: string[] = [];
+        for (const tid of new Set(line.toppingIds ?? [])) {
+          const t = toppingById.get(tid);
+          if (!t || !t.isAvailable || t.brandId !== item.brandId) {
+            throw new Error(
+              `Topping untuk "${item.name}" sudah tidak tersedia. Segarkan katalog.`,
+            );
+          }
+          unitPrice += t.price;
+          originalPrice += t.price;
+          toppingNames.push(`+ ${t.name}`);
+        }
         total += unitPrice * line.qty;
         if (brandSlug.get(item.brandId) === "kopi-kenangan") {
           kenanganQty += line.qty;
@@ -2542,7 +2607,9 @@ export const Actions = {
           itemName: item.name,
           brandName: brandName.get(item.brandId) ?? "",
           variantName,
-          options: drinkOptionsText(line.sugar, line.ice),
+          options: [drinkOptionsText(line.sugar, line.ice), ...toppingNames]
+            .filter(Boolean)
+            .join(", "),
           qty: line.qty,
           unitPrice,
           originalPrice,
@@ -2865,6 +2932,7 @@ export const Actions = {
       variants: z.array(variantShape),
       bundles: z.array(bundleShape),
       outlets: z.array(outletShape),
+      toppings: z.array(toppingShape),
       overrides: z.array(overrideShape),
       cityPrices: z.array(cityPriceShape),
       payments: z.array(paymentShape),
@@ -3113,7 +3181,10 @@ export const Actions = {
           isOpen: o.isOpen,
           priceAdjustPercent: o.priceAdjustPercent,
           isOpenNow: isOutletOpenNow(o),
+          latitude: o.latitude,
+          longitude: o.longitude,
         })),
+        toppings: (await loadToppings(db)).map(toTopping),
         overrides: overrideRows.map((o) => ({
           itemId: o.itemId,
           outletId: o.outletId,
@@ -3523,6 +3594,10 @@ export const Actions = {
         .default("22:00"),
       isOpen: z.boolean().default(true),
       priceAdjustPercent: z.number().int().min(-50).max(200).default(0),
+      // Titik lokasi outlet. Dikosongkan (null) = hapus lokasi; tidak
+      // dikirim = lokasi lama tetap.
+      latitude: z.number().min(-90).max(90).nullable().optional(),
+      longitude: z.number().min(-180).max(180).nullable().optional(),
     }),
     response: z.object({ id: z.number() }),
     async handler(ctx, args) {
@@ -3536,6 +3611,9 @@ export const Actions = {
         closeTime: args.closeTime,
         isOpen: args.isOpen,
         priceAdjustPercent: args.priceAdjustPercent,
+        ...(args.latitude !== undefined || args.longitude !== undefined
+          ? locationValues(args.latitude, args.longitude)
+          : {}),
       };
       if (args.id) {
         await db
@@ -3553,6 +3631,95 @@ export const Actions = {
       if (!outlet) throw new Error("Gagal menyimpan outlet.");
       ctx.invalidateQueries();
       return { id: outlet.id };
+    },
+  }),
+
+  adminSetOutletLocations: defineAction({
+    description:
+      "Sets the map location (latitude/longitude) of many outlets at once, e.g. from a pasted list of outlet names and Google Maps links (admin).",
+    request: z.object({
+      token: z.string().min(1).max(200),
+      entries: z
+        .array(
+          z.object({
+            outletId: z.number().int().positive(),
+            latitude: z.number().min(-90).max(90),
+            longitude: z.number().min(-180).max(180),
+          }),
+        )
+        .min(1)
+        .max(3000),
+    }),
+    response: z.object({ updated: z.number() }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      let updated = 0;
+      for (const e of args.entries) {
+        const res = await db
+          .update(schema.outlets)
+          .set(locationValues(e.latitude, e.longitude))
+          .where(eq(schema.outlets.id, e.outletId))
+          .returning({ id: schema.outlets.id });
+        updated += res.length;
+      }
+      ctx.invalidateQueries();
+      return { updated };
+    },
+  }),
+
+  adminSaveTopping: defineAction({
+    description:
+      "Creates or updates a topping for a brand (name, price added to the drink, available flag) (admin).",
+    request: z.object({
+      token: z.string().min(1).max(200),
+      id: z.number().int().positive().optional(),
+      brandId: z.number().int().positive(),
+      name: z.string().trim().min(2).max(40),
+      price: z.number().int().min(0).max(100000),
+      isAvailable: z.boolean().default(true),
+    }),
+    response: z.object({ id: z.number() }),
+    async handler(ctx, args) {
+      const db = await requireAdmin(ctx, args.token);
+      const values = {
+        brandId: args.brandId,
+        name: args.name,
+        price: args.price,
+        isAvailable: args.isAvailable,
+      };
+      if (args.id) {
+        await db
+          .update(schema.toppings)
+          .set(values)
+          .where(eq(schema.toppings.id, args.id));
+        ctx.invalidateQueries();
+        return { id: args.id };
+      }
+      const inserted = await db
+        .insert(schema.toppings)
+        .values(values)
+        .returning({ id: schema.toppings.id });
+      const row = inserted[0];
+      if (!row) throw new Error("Gagal menyimpan topping.");
+      ctx.invalidateQueries();
+      return { id: row.id };
+    },
+  }),
+
+  adminDeleteTopping: defineAction({
+    description: "Deletes a topping (admin). Past orders keep its name and price.",
+    request: z.object({
+      token: z.string().min(1).max(200),
+      toppingId: z.number().int().positive(),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const db = await requireAdmin(ctx, args.token);
+      await db
+        .delete(schema.toppings)
+        .where(eq(schema.toppings.id, args.toppingId));
+      ctx.invalidateQueries();
+      return { ok: true };
     },
   }),
 

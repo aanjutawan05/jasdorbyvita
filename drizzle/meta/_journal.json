@@ -64,6 +64,13 @@
       "when": 1796810000000,
       "tag": "0009_add_order_item_options_and_clear_seed_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796820000000,
+      "tag": "0010_add_outlet_location_and_toppings",
+      "breakpoints": true
     }
   ]
 }

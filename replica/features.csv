@@ -1,13 +1,13 @@
 feature,area,priority,original,clone,notes
 Pilih outlet dengan jam buka/tutup,outlet,must,yes,partial,Jam dari direktori; status dihitung dari jam bukan live
-Outlet terdekat dari lokasi HP,outlet,should,yes,no,Pakai geolocation browser + koordinat outlet
+Outlet terdekat dari lokasi HP,outlet,should,yes,yes,Lokasi HP di browser + titik outlet yang diisi admin dari link Google Maps (per outlet atau tempel banyak sekaligus)
 Tandai outlet tidak melayani delivery,outlet,could,yes,no,
 Kategori menu bertab,menu,must,yes,yes,
 Harga beda per outlet & kota,menu,must,yes,yes,Penyesuaian per outlet dan per kota di admin
 Menu habis per outlet,menu,must,yes,yes,Admin tandai Habis saat cek pesanan -> stok 0 di outlet itu; Ada membuka lagi
 Tombol cepat Ada/Habis untuk admin saat pesanan masuk,menu,must,no,yes,Panel Cek stok di kartu pesanan admin + pesan WA siap kirim
 Varian ukuran dan suhu,kustomisasi,must,yes,yes,
-Pilihan gula / es / topping terstruktur,kustomisasi,should,yes,partial,Gula & es terstruktur (ikut ke keranjang/WA/admin/lacak); topping belum: tidak ada data topping asli
+Pilihan gula / es / topping terstruktur,kustomisasi,should,yes,yes,Gula & es terstruktur; topping per brand dengan harga diisi admin
 Catatan pesanan,kustomisasi,must,yes,yes,
 Atur waktu pickup,checkout,must,yes,yes,
 Paket bundling / combo,checkout,should,yes,yes,

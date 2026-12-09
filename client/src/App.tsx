@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   Info,
+  LocateFixed,
   MapPin,
   Minus,
   Package,
@@ -52,6 +53,7 @@ type Item = Catalog["items"][number];
 type Variant = Catalog["variants"][number];
 type Bundle = Catalog["bundles"][number];
 type Outlet = Catalog["outlets"][number];
+type Topping = Catalog["toppings"][number];
 type Override = Catalog["overrides"][number];
 type CityPrice = Catalog["cityPrices"][number];
 type Appearance = Catalog["appearance"];
@@ -64,7 +66,7 @@ type Customer = { id: number; name: string; phone: string };
 
 type View = "katalog" | "checkout" | "akun" | "pesanan" | "admin";
 // Keranjang disimpan sebagai peta kunci baris -> jumlah. Kunci baris menu:
-// "i:{itemId}:{variantId|0}[:{gula}:{es}]"; kunci baris paket bundling:
+// "i:{itemId}:{variantId|0}[:{gula}:{es}[:{toppingId.toppingId}]]"; kunci baris paket bundling:
 // "b:{bundleId}". Varian atau pilihan gula/es yang berbeda dari menu yang
 // sama adalah baris keranjang yang berbeda. Gula/es "normal" tidak ditulis,
 // jadi kunci lama tetap terbaca.
@@ -78,21 +80,64 @@ export function itemCartKey(
   variantId: number | null,
   sugar: DrinkLevel = "normal",
   ice: DrinkLevel = "normal",
+  toppingIds: number[] = [],
 ): string {
   const base = `i:${itemId}:${variantId ?? 0}`;
-  return sugar === "normal" && ice === "normal" ? base : `${base}:${sugar}:${ice}`;
+  const tops = [...new Set(toppingIds)].sort((a, b) => a - b);
+  if (sugar === "normal" && ice === "normal" && tops.length === 0) return base;
+  return tops.length > 0
+    ? `${base}:${sugar}:${ice}:${tops.join(".")}`
+    : `${base}:${sugar}:${ice}`;
 }
 // Teks pilihan minuman, sama dengan yang disimpan server di pesanan.
-export function drinkOptionsLabel(sugar: DrinkLevel, ice: DrinkLevel): string {
+export function drinkOptionsLabel(
+  sugar: DrinkLevel,
+  ice: DrinkLevel,
+  toppings: { name: string }[] = [],
+): string {
   const parts: string[] = [];
   if (sugar === "less") parts.push("Less sugar");
   if (sugar === "none") parts.push("Tanpa gula");
   if (ice === "less") parts.push("Less ice");
   if (ice === "none") parts.push("Tanpa es");
+  for (const t of toppings) parts.push(`+ ${t.name}`);
   return parts.join(", ");
+}
+function lineOptionsLabel(line: CartLine): string {
+  return line.kind === "item"
+    ? drinkOptionsLabel(line.sugar, line.ice, line.toppings)
+    : "";
+}
+function toppingsTotal(toppings: { price: number }[]): number {
+  return toppings.reduce((s, t) => s + t.price, 0);
 }
 function isIcedVariant(v: { name: string } | null): boolean {
   return v === null || /\bice\b|\bes\b|iced/i.test(v.name);
+}
+// Jarak garis lurus (km) antara dua titik lintang/bujur.
+export function distanceKm(
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number },
+): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+export function formatKm(km: number): string {
+  return km < 1
+    ? `${Math.max(10, Math.round((km * 1000) / 10) * 10)} m`
+    : `${km.toLocaleString("id-ID", { maximumFractionDigits: km < 10 ? 1 : 0 })} km`;
+}
+function outletDistance(
+  o: { latitude: number | null; longitude: number | null },
+  from: { lat: number; lng: number } | null,
+): number | null {
+  if (!from || o.latitude === null || o.longitude === null) return null;
+  return distanceKm(from, { lat: o.latitude, lng: o.longitude });
 }
 export function bundleCartKey(bundleId: number): string {
   return `b:${bundleId}`;
@@ -105,18 +150,23 @@ type CartLine =
       variant: Variant | null;
       sugar: DrinkLevel;
       ice: DrinkLevel;
+      toppings: Topping[];
       qty: number;
     }
   | { key: string; kind: "bundle"; bundle: Bundle; qty: number };
 
 export function lineUnitPrice(line: CartLine): number {
   return line.kind === "item"
-    ? line.item.salePrice + (line.variant?.priceDelta ?? 0)
+    ? line.item.salePrice +
+        (line.variant?.priceDelta ?? 0) +
+        toppingsTotal(line.toppings)
     : line.bundle.price;
 }
 export function lineUnitOriginal(line: CartLine): number {
   return line.kind === "item"
-    ? line.item.originalPrice + (line.variant?.priceDelta ?? 0)
+    ? line.item.originalPrice +
+        (line.variant?.priceDelta ?? 0) +
+        toppingsTotal(line.toppings)
     : line.bundle.originalPrice;
 }
 type PlacedLine = {
@@ -387,6 +437,13 @@ export function App() {
   );
   const [outletSel, setOutletSel] = useState<Record<number, number>>(loadOutletSel);
   const [cityFilter, setCityFilter] = useState("");
+  // Lokasi HP pelanggan (hanya di memori, tidak dikirim ke server) untuk
+  // fitur "Outlet terdekat".
+  const [userLoc, setUserLoc] = useState<{ lat: number; lng: number } | null>(
+    null,
+  );
+  const [locating, setLocating] = useState(false);
+  const [nearestNote, setNearestNote] = useState("");
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
   const [welcomeOpen, setWelcomeOpen] = useState(
     () => localStorage.getItem(WELCOME_KEY) !== "1",
@@ -451,6 +508,7 @@ export function App() {
   const allVariants = catalog.data?.variants ?? [];
   const allBundles = catalog.data?.bundles ?? [];
   const allOutlets = catalog.data?.outlets ?? [];
+  const allToppings = catalog.data?.toppings ?? [];
   const allOverrides = catalog.data?.overrides ?? [];
   const allCityPrices = catalog.data?.cityPrices ?? [];
   const storeOpen = catalog.data?.storeOpen ?? true;
@@ -510,9 +568,21 @@ export function App() {
     }
     return [...seen];
   }, [brandOutlets]);
-  const visibleOutlets: Outlet[] = cityFilter
+  const outletsInCity: Outlet[] = cityFilter
     ? brandOutlets.filter((o) => o.city === cityFilter)
     : brandOutlets;
+  // Setelah lokasi HP diketahui, outlet yang lokasinya sudah diisi admin
+  // diurutkan dari yang terdekat.
+  const visibleOutlets: Outlet[] = userLoc
+    ? [...outletsInCity].sort(
+        (a, b) =>
+          (outletDistance(a, userLoc) ?? Infinity) -
+          (outletDistance(b, userLoc) ?? Infinity),
+      )
+    : outletsInCity;
+  const brandLocatedCount = brandOutlets.filter(
+    (o) => o.latitude !== null && o.longitude !== null,
+  ).length;
   const activeOutlet: Outlet | null =
     brandOutlets.find((o) => o.id === outletSel[activeBrand?.id ?? -1]) ??
     brandOutlets[0] ??
@@ -578,6 +648,13 @@ export function App() {
     () => new Map(brandBundles.map((b) => [b.id, b])),
     [brandBundles],
   );
+  const brandToppings: Topping[] = useMemo(
+    () =>
+      activeBrand
+        ? allToppings.filter((t) => t.brandId === activeBrand.id && t.isAvailable)
+        : [],
+    [allToppings, activeBrand],
+  );
 
   const cartLines: CartLine[] = useMemo(
     () =>
@@ -592,17 +669,29 @@ export function App() {
         const variantId = Number(parts[2] ?? 0);
         const sugar = asDrinkLevel(parts[3]);
         const ice = asDrinkLevel(parts[4]);
+        const toppingIds = (parts[5] ?? "")
+          .split(".")
+          .filter(Boolean)
+          .map(Number);
+        const toppings = toppingIds.flatMap((id) => {
+          const t = brandToppings.find((x) => x.id === id);
+          return t ? [t] : [];
+        });
+        // Topping yang sudah dihapus/dinonaktifkan admin: baris ikut hilang.
+        if (toppings.length !== toppingIds.length) return [];
         if (variantId === 0) {
-          return [{ key, kind: "item", item, variant: null, sugar, ice, qty }];
+          return [
+            { key, kind: "item", item, variant: null, sugar, ice, toppings, qty },
+          ];
         }
         const variant =
           (variantsByItem.get(item.id) ?? []).find((v) => v.id === variantId) ??
           null;
         // Varian yang sudah dihapus admin: baris keranjang ikut hilang.
         if (!variant) return [];
-        return [{ key, kind: "item", item, variant, sugar, ice, qty }];
+        return [{ key, kind: "item", item, variant, sugar, ice, toppings, qty }];
       }),
-    [cart, effectiveById, bundlesById, variantsByItem],
+    [cart, effectiveById, bundlesById, variantsByItem, brandToppings],
   );
   const cartTotal = cartLines.reduce(
     (s, l) => s + lineUnitPrice(l) * l.qty,
@@ -632,6 +721,7 @@ export function App() {
     setBrandId(id);
     setCategory("Semua");
     setCityFilter("");
+    setNearestNote("");
   }
 
   function selectCity(city: string) {
@@ -640,6 +730,58 @@ export function App() {
     // Memilih kota langsung mengarahkan ke outlet pertama di kota itu.
     const first = brandOutlets.find((o) => o.city === city);
     if (first) selectOutlet(first.id);
+  }
+
+  function pickNearest(from: { lat: number; lng: number }) {
+    const ranked = brandOutlets
+      .map((o) => ({ o, km: outletDistance(o, from) }))
+      .filter((x): x is { o: Outlet; km: number } => x.km !== null)
+      .sort((a, b) => a.km - b.km);
+    // Utamakan outlet yang sedang buka; kalau semua tutup, tetap yang terdekat.
+    const best = ranked.find((x) => outletOpenNow(x.o)) ?? ranked[0];
+    if (!best) return;
+    setCityFilter(best.o.city);
+    selectOutlet(best.o.id);
+    setNearestNote(
+      `Outlet terdekat: ${best.o.name} (±${formatKm(best.km)})${outletOpenNow(best.o) ? "" : " · sedang tutup"}`,
+    );
+  }
+
+  function findNearestOutlet() {
+    if (!activeBrand) return;
+    if (brandLocatedCount === 0) {
+      setNearestNote(
+        `Lokasi outlet ${activeBrand.name} belum diisi admin. Pilih kota secara manual dulu ya.`,
+      );
+      return;
+    }
+    if (userLoc) {
+      pickNearest(userLoc);
+      return;
+    }
+    if (!("geolocation" in navigator)) {
+      setNearestNote("Browser ini tidak bisa membaca lokasi. Pilih kota secara manual ya.");
+      return;
+    }
+    setLocating(true);
+    setNearestNote("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserLoc(here);
+        pickNearest(here);
+      },
+      (err) => {
+        setLocating(false);
+        setNearestNote(
+          err.code === err.PERMISSION_DENIED
+            ? "Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini, atau pilih kota secara manual."
+            : "Lokasi HP belum terbaca. Coba lagi di tempat terbuka, atau pilih kota secara manual.",
+        );
+      },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 },
+    );
   }
 
   function selectOutlet(outletId: number) {
@@ -929,6 +1071,25 @@ export function App() {
 
                 {brandOutlets.length > 0 && activeOutlet && (
                   <div className="mt-3">
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={findNearestOutlet}
+                        disabled={locating}
+                        className="flex min-h-8 items-center gap-1.5 rounded-full bg-[var(--surface)] px-3 py-1.5 text-sm font-semibold shadow-sm ring-1 ring-[var(--border)] disabled:opacity-60"
+                      >
+                        <LocateFixed size={15} aria-hidden />
+                        {locating ? "Mencari lokasi…" : "Outlet terdekat"}
+                      </button>
+                      {nearestNote && (
+                        <span
+                          role="status"
+                          className="text-xs font-medium text-[var(--dim)]"
+                        >
+                          {nearestNote}
+                        </span>
+                      )}
+                    </div>
                     {brandCities.length > 1 && (
                       <div className="mb-2 flex flex-wrap items-center gap-2">
                         <label
@@ -967,13 +1128,14 @@ export function App() {
                       {visibleOutlets.map((o) => {
                         const active = o.id === activeOutlet.id;
                         const open = outletOpenNow(o);
+                        const km = outletDistance(o, userLoc);
                         return (
                           <button
                             key={o.id}
                             type="button"
                             onClick={() => selectOutlet(o.id)}
                             aria-pressed={active}
-                            aria-label={`Outlet ${o.name}${o.city ? `, ${o.city}` : ""}, ${open ? "buka" : "tutup"}, jam operasional ${o.openTime} sampai ${o.closeTime}`}
+                            aria-label={`Outlet ${o.name}${o.city ? `, ${o.city}` : ""}${km !== null ? `, ${formatKm(km)}` : ""}, ${open ? "buka" : "tutup"}, jam operasional ${o.openTime} sampai ${o.closeTime}`}
                             className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold shadow-sm ring-1 ${
                               active
                                 ? "bg-[var(--text)] text-[var(--bg)] ring-[var(--text)]"
@@ -982,6 +1144,11 @@ export function App() {
                           >
                             <MapPin size={14} aria-hidden />
                             {o.name}
+                            {km !== null && (
+                              <span className="text-xs font-medium">
+                                · {formatKm(km)}
+                              </span>
+                            )}
                             <span
                               aria-hidden
                               className={`h-1.5 w-1.5 rounded-full ${open ? "bg-emerald-500" : "bg-rose-500"}`}
@@ -1005,7 +1172,7 @@ export function App() {
                           aria-hidden
                           className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-500"
                         />
-                        Stok &amp; harga live dari outlet {activeOutlet.name}
+                        Harga untuk outlet {activeOutlet.name}
                         {activeOutlet.city ? ` · ${activeOutlet.city}` : ""} ·
                         Buka sampai {activeOutlet.closeTime}
                       </p>
@@ -1062,6 +1229,7 @@ export function App() {
                 brand={activeBrand}
                 items={effectiveItems}
                 variantsByItem={variantsByItem}
+                toppings={brandToppings}
                 bundles={brandBundles}
                 outletName={activeOutlet?.name ?? null}
                 category={category}
@@ -1280,6 +1448,7 @@ function CatalogSection({
   brand,
   items,
   variantsByItem,
+  toppings,
   bundles,
   outletName,
   category,
@@ -1297,6 +1466,7 @@ function CatalogSection({
   brand: Brand;
   items: EffectiveItem[];
   variantsByItem: Map<number, Variant[]>;
+  toppings: Topping[];
   bundles: Bundle[];
   outletName: string | null;
   category: string;
@@ -1393,6 +1563,7 @@ function CatalogSection({
               item={item}
               brand={brand}
               variants={variantsByItem.get(item.id) ?? []}
+              toppings={toppings}
               cart={cart}
               onSetQty={onSetQty}
               orderingClosed={orderingClosed}
@@ -1448,6 +1619,7 @@ function ItemCard({
   item,
   brand,
   variants,
+  toppings,
   cart,
   onSetQty,
   orderingClosed,
@@ -1456,6 +1628,7 @@ function ItemCard({
   item: EffectiveItem;
   brand: Brand;
   variants: Variant[];
+  toppings: Topping[];
   cart: Record<string, number>;
   onSetQty: (key: string, qty: number) => void;
   orderingClosed: boolean;
@@ -1473,10 +1646,22 @@ function ItemCard({
   const iced = isDrink && isIcedVariant(selectedVariant);
   const effSugar: DrinkLevel = isDrink ? sugar : "normal";
   const effIce: DrinkLevel = iced ? iceLevel : "normal";
-  const delta = selectedVariant?.priceDelta ?? 0;
+  // Topping (dari admin) hanya untuk minuman.
+  const [toppingSel, setToppingSel] = useState<number[]>([]);
+  const chosenToppings = isDrink
+    ? toppings.filter((t) => toppingSel.includes(t.id))
+    : [];
+  const delta =
+    (selectedVariant?.priceDelta ?? 0) + toppingsTotal(chosenToppings);
   const salePrice = item.salePrice + delta;
   const originalPrice = item.originalPrice + delta;
-  const cartKey = itemCartKey(item.id, selectedVariant?.id ?? null, effSugar, effIce);
+  const cartKey = itemCartKey(
+    item.id,
+    selectedVariant?.id ?? null,
+    effSugar,
+    effIce,
+    chosenToppings.map((t) => t.id),
+  );
   const qty = cart[cartKey] ?? 0;
   const discount =
     originalPrice > salePrice
@@ -1592,6 +1777,43 @@ function ItemCard({
                 </select>
               </label>
             )}
+          </div>
+        )}
+        {isDrink && !outOfStock && toppings.length > 0 && (
+          <div
+            className="mt-2 flex flex-wrap gap-1"
+            role="group"
+            aria-label={`Topping ${item.name}`}
+          >
+            {toppings.map((t) => {
+              const on = toppingSel.includes(t.id);
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() =>
+                    setToppingSel((prev) =>
+                      on
+                        ? prev.filter((x) => x !== t.id)
+                        : prev.length >= 5
+                          ? prev
+                          : [...prev, t.id],
+                    )
+                  }
+                  aria-label={`Topping ${t.name} untuk ${item.name}${t.price > 0 ? `, tambah ${rp(t.price)}` : ""}`}
+                  className={`rounded-full px-2 py-1 text-[11px] font-semibold ring-1 ${
+                    on
+                      ? "bg-[var(--accent)] text-white ring-[var(--accent)]"
+                      : "text-[var(--dim)] ring-[var(--border)]"
+                  }`}
+                >
+                  {on ? "✓ " : "+ "}
+                  {t.name}
+                  {t.price > 0 ? ` ${rp(t.price)}` : ""}
+                </button>
+              );
+            })}
           </div>
         )}
         <div className="mt-auto pt-2">
@@ -2002,6 +2224,8 @@ function CheckoutView({
                 qty: l.qty,
                 sugar: l.sugar,
                 ice: l.ice,
+                toppingIds:
+                  l.toppings.length > 0 ? l.toppings.map((t) => t.id) : undefined,
               }
             : { bundleId: l.bundle.id, qty: l.qty },
         ),
@@ -2021,7 +2245,7 @@ function CheckoutView({
           name: lineDisplayName(l),
           brandName: brandNameOfBrand(lineBrandId(l)),
           variantName: l.kind === "item" ? (l.variant?.name ?? "") : "",
-          options: l.kind === "item" ? drinkOptionsLabel(l.sugar, l.ice) : "",
+          options: lineOptionsLabel(l),
           qty: l.qty,
           salePrice: lineUnitPrice(l),
         })),
@@ -2183,8 +2407,8 @@ function CheckoutView({
                 {l.kind === "item" && l.variant
                   ? ` · ${l.variant.name}`
                   : ""}
-                {l.kind === "item" && drinkOptionsLabel(l.sugar, l.ice)
-                  ? ` · ${drinkOptionsLabel(l.sugar, l.ice)}`
+                {lineOptionsLabel(l)
+                  ? ` · ${lineOptionsLabel(l)}`
                   : ""}{" "}
                 x{l.qty}
               </span>
